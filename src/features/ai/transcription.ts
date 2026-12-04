@@ -1,20 +1,25 @@
 import type { AiProvider } from "@/db/schema/enum-values";
 
 // The providers that turn a recording into text, and the model each does it
-// with. Anthropic and DeepSeek have none. Checked on 2026-10-11 against
-// ai.google.dev/gemini-api/docs/transcribe and
-// developers.openai.com/api/docs/guides/speech-to-text, which recommends
-// gpt-transcribe and retires the older models on 2027-02-26.
+// with. Anthropic, DeepSeek, and OpenRouter have none. Checked on 2026-10-11
+// against ai.google.dev/gemini-api/docs/transcribe and
+// developers.openai.com/api/docs/guides/speech-to-text, and 2026-12-04 against
+// console.groq.com/docs/speech-to-text.
 export const TRANSCRIPTION_MODELS = {
   google: "gemini-3.5-transcribe",
+  groq: "whisper-large-v3-turbo",
   openai: "gpt-transcribe",
 } as const satisfies Partial<Record<AiProvider, string>>;
 
 export type TranscriptionProvider = keyof typeof TRANSCRIPTION_MODELS;
 
-// Google first: it takes the language as a hint, where gpt-transcribe is left
-// to detect it (see transcribeAnswer).
-const PREFERENCE: ReadonlyArray<TranscriptionProvider> = ["google", "openai"];
+// Google first: it takes the language as a hint; Groq second (free tier and
+// fast); OpenAI third (gpt-transcribe detects language itself).
+const PREFERENCE: ReadonlyArray<TranscriptionProvider> = [
+  "google",
+  "groq",
+  "openai",
+];
 
 const canTranscribe = (
   provider: AiProvider,

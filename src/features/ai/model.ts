@@ -2,11 +2,13 @@ import "server-only";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createDeepSeek } from "@ai-sdk/deepseek";
 import { createGoogle } from "@ai-sdk/google";
+import { createGroq } from "@ai-sdk/groq";
 import { createOpenAI } from "@ai-sdk/openai";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel, TranscriptionModel } from "ai";
 import type { AiProvider } from "@/db/schema/enum-values";
 import type { Database } from "@/features/questions/data";
-import { env } from "@/lib/env";
+import { env, siteUrl } from "@/lib/env";
 import { decryptKey, parseEncryptionSecret } from "./crypto";
 import { findAiSummary, findEncryptedCredential } from "./data";
 import {
@@ -36,6 +38,17 @@ const FACTORIES: Record<
   openai: (apiKey, modelId) => createOpenAI({ apiKey })(modelId),
   google: (apiKey, modelId) => createGoogle({ apiKey })(modelId),
   deepseek: (apiKey, modelId) => createDeepSeek({ apiKey })(modelId),
+  openrouter: (apiKey, modelId) =>
+    createOpenAICompatible({
+      name: "openrouter",
+      baseURL: "https://openrouter.ai/api/v1",
+      apiKey,
+      headers: {
+        "HTTP-Referer": siteUrl,
+        "X-Title": "Tarekah",
+      },
+    })(modelId),
+  groq: (apiKey, modelId) => createGroq({ apiKey })(modelId),
 };
 
 const TRANSCRIPTION_FACTORIES: Record<
@@ -44,6 +57,7 @@ const TRANSCRIPTION_FACTORIES: Record<
 > = {
   google: (apiKey, modelId) =>
     createGoogle({ apiKey, fetch: withoutStorage }).transcription(modelId),
+  groq: (apiKey, modelId) => createGroq({ apiKey }).transcription(modelId),
   openai: (apiKey, modelId) => createOpenAI({ apiKey }).transcription(modelId),
 };
 

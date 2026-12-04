@@ -64,11 +64,19 @@ const INVALID_KEY = new Set([
 const QUOTA = new Set([
   "billing_error",
   "insufficient_quota",
+  "insufficient_credits",
   "credit_balance_exhausted",
   "billing_not_active",
 ]);
 
-const NOT_FOUND = new Set(["not_found_error", "model_not_found", "not_found"]);
+const NOT_FOUND = new Set([
+  "not_found_error",
+  "model_not_found",
+  "model_decommissioned",
+  "not_found",
+]);
+
+const RATE_LIMIT = new Set(["rate_limit_exceeded", "rate_limit"]);
 
 const OVERLOADED = new Set([
   "overloaded_error",
@@ -131,7 +139,7 @@ function classifyResponse(
     return "model_not_found";
   }
 
-  if (status === 429) {
+  if (status === 429 || has(RATE_LIMIT)) {
     return "rate_limit";
   }
 
