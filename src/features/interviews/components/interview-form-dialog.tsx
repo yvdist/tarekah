@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useOpenKey } from "@/hooks/use-open-key";
 import { describedBy, setFieldErrors } from "@/lib/form-errors";
+import { DEFAULT_TIME_ZONE, shortTimeZoneLabel } from "@/lib/timezone";
 import { createInterview, updateInterview } from "../actions";
 import { INTERVIEW_STAGE_OPTIONS } from "../labels";
 import { splitQuestions } from "../questions";
@@ -55,6 +56,7 @@ export function InterviewFormDialog({
   applicationId,
   interviewId,
   defaultValues = EMPTY_VALUES,
+  timeZone = DEFAULT_TIME_ZONE,
   open,
   onOpenChange,
 }: {
@@ -62,6 +64,7 @@ export function InterviewFormDialog({
   // Present when editing; absent when creating.
   interviewId?: string;
   defaultValues?: InterviewFormInput;
+  timeZone?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -80,6 +83,7 @@ export function InterviewFormDialog({
           applicationId={applicationId}
           interviewId={interviewId}
           defaultValues={defaultValues}
+          timeZone={timeZone}
           onDone={() => onOpenChange(false)}
         />
       </DialogContent>
@@ -91,11 +95,13 @@ function InterviewForm({
   applicationId,
   interviewId,
   defaultValues,
+  timeZone,
   onDone,
 }: {
   applicationId: string;
   interviewId?: string;
   defaultValues: InterviewFormInput;
+  timeZone: string;
   onDone: () => void;
 }) {
   const id = useId();
@@ -172,7 +178,7 @@ function InterviewForm({
         <div className="grid gap-5 sm:grid-cols-2">
           <Field data-invalid={!!errors.scheduledAt}>
             <FieldLabel htmlFor={`${id}-scheduledAt`}>
-              Tanggal dan jam (WIB)
+              Tanggal dan jam ({shortTimeZoneLabel(timeZone)})
             </FieldLabel>
             <Input
               id={`${id}-scheduledAt`}

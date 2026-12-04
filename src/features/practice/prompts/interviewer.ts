@@ -14,7 +14,7 @@ import { type ApplicationContext, applicationBlock } from "./blocks";
 import { escapeTags, LANGUAGE_NAMES } from "./tags";
 
 // Stored with every turn the interviewer says. Bump it with the prompt.
-export const INTERVIEWER_PROMPT_VERSION = "interviewer-v1";
+export const INTERVIEWER_PROMPT_VERSION = "interviewer-v2";
 
 export type InterviewerContext = {
   interviewType: PracticeInterviewType;
@@ -37,17 +37,31 @@ const INTERVIEW_TYPES: Record<PracticeInterviewType, string> = {
   behavioral:
     "a behavioral interview: past situations that show ownership, conflict, failure, collaboration, ambiguity and impact. Ask for one specific situation at a time and for what the candidate did in it",
   technical_backend:
-    "a technical backend interview centred on PHP and Laravel, API design and databases: how the candidate builds, debugs and weighs trade-offs. It is a conversation, with no live coding",
+    "a technical backend interview centred on API design, databases, caching, concurrency, reliability and debugging: how the candidate builds, scales and weighs trade-offs in their stack. It is a conversation, with no live coding",
+  technical_general:
+    "a domain-agnostic technical interview adapted to the role and job description: fundamentals, architecture, debugging, testing and engineering trade-offs. It is a conversation, with no live coding",
+  system_design:
+    "a full system design interview: clarifying requirements and scale, proposing components, data flow, storage, bottlenecks and trade-offs. No diagram is expected",
   system_design_light:
     "a light system design interview: one modest system talked through, requirements first, then components, data and trade-offs. No diagram is expected",
+  case_study:
+    "a practical case study interview: framing an ambiguous problem, identifying users or metrics, exploring options and justifying a recommendation",
+  cv_deep_dive:
+    "a CV and past-project deep dive: probing specific projects, technical or product decisions, metrics, challenges and the candidate's individual contribution",
   ai_builder:
     "an interview about building products with AI: integrating LLMs, prompt design, evaluation, basic retrieval-augmented generation, cost and failure modes",
 };
 
 const LEVELS: Record<PracticeLevel, string> = {
+  entry:
+    "entry-level / fresh graduate. Focus on core fundamentals, learning mindset, coursework or internships, and how they approach unfamiliar problems",
+  junior:
+    "junior. Focus on practical execution, debugging, collaboration with teammates, and lessons from real tasks",
   mid: "mid-level. Ask how they did the work and why they did it that way",
   senior:
     "senior. Besides how and why, ask about trade-offs, about impact beyond their own tasks, and about technical leadership",
+  lead_staff:
+    "lead or staff level. Probe cross-team alignment, architectural strategy, mentoring, organizational trade-offs and long-term impact",
 };
 
 const TONES: Record<PracticeTone, string> = {

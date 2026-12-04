@@ -34,7 +34,11 @@ export const INTERVIEW_TYPE_LABELS: Record<PracticeInterviewType, string> = {
   hr_screening: "HR",
   behavioral: "Behavioral",
   technical_backend: "Teknis backend",
+  technical_general: "Teknis umum",
+  system_design: "System design",
   system_design_light: "System design ringan",
+  case_study: "Studi kasus",
+  cv_deep_dive: "Pendalaman CV & proyek",
   ai_builder: "AI builder",
 };
 
@@ -44,8 +48,11 @@ export const INTERVIEW_TYPE_OPTIONS = PRACTICE_INTERVIEW_TYPES.map((value) => ({
 }));
 
 export const PRACTICE_LEVEL_LABELS: Record<PracticeLevel, string> = {
+  entry: "Entry / Fresh grad",
+  junior: "Junior",
   mid: "Mid",
   senior: "Senior",
+  lead_staff: "Lead / Staff",
 };
 
 export const PRACTICE_LEVEL_OPTIONS = PRACTICE_LEVELS.map((value) => ({

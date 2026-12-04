@@ -159,7 +159,8 @@ describe("buildInterviewerPrompt", () => {
       language: "id",
     });
 
-    expect(instructions).toContain("PHP and Laravel");
+    expect(instructions).toContain("API design, databases");
+    expect(instructions).not.toContain("PHP and Laravel");
     expect(instructions).toContain("technical leadership");
     expect(instructions).toContain("direct and probing");
     expect(instructions).toContain("never belittle");

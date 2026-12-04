@@ -165,7 +165,7 @@ describe("simulationSettingsSchema", () => {
 
   it.each([
     ["an unknown type", { interviewType: "panel" }],
-    ["an unknown level", { level: "junior" }],
+    ["an unknown level", { level: "executive" }],
     ["an unknown tone", { tone: "hostile" }],
     ["an unknown language", { language: "fr" }],
     ["a duration that is not offered", { duration: "45" }],

@@ -32,5 +32,20 @@ describe("toDateTimeLocalValue", () => {
     const value = "2026-12-31T23:45";
 
     expect(toDateTimeLocalValue(parseDateTimeLocal(value))).toBe(value);
+    expect(
+      toDateTimeLocalValue(
+        parseDateTimeLocal(value, "America/New_York"),
+        "America/New_York",
+      ),
+    ).toBe(value);
+  });
+
+  it("supports non-WIB time zones", () => {
+    expect(
+      parseDateTimeLocal("2026-10-09T09:30", "Asia/Makassar").toISOString(),
+    ).toBe("2026-10-09T01:30:00.000Z");
+    expect(
+      parseDateTimeLocal("2026-07-15T10:00", "America/New_York").toISOString(),
+    ).toBe("2026-07-15T14:00:00.000Z");
   });
 });

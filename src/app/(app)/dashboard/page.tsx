@@ -36,7 +36,7 @@ import { formatShortDate } from "@/features/dashboard/format";
 import {
   formatLongDate,
   greetingFor,
-  hourInJakarta,
+  hourInTimeZone,
 } from "@/features/dashboard/greeting";
 import {
   getDashboardStats,
@@ -44,6 +44,7 @@ import {
   getWeeklyApplications,
 } from "@/features/dashboard/queries";
 import { resolveCurrentRange } from "@/features/dashboard/range";
+import { getUserTimeZone } from "@/features/settings/queries";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -122,15 +123,17 @@ export default function DashboardPage({ searchParams }: SearchParams) {
 // The clock is request-time data: connection() says so, and each of these
 // renders behind its own boundary.
 async function Today() {
+  const timeZone = await getUserTimeZone();
   await connection();
 
-  return formatLongDate(Date.now());
+  return formatLongDate(Date.now(), timeZone);
 }
 
 async function Greeting() {
+  const timeZone = await getUserTimeZone();
   await connection();
 
-  return greetingFor(hourInJakarta(Date.now()));
+  return greetingFor(hourInTimeZone(Date.now(), timeZone));
 }
 
 async function TodaySummary() {
@@ -182,7 +185,8 @@ async function FollowUpBanner() {
 
 // searchParams is request-time data, so it is read behind the boundary.
 async function Statistics({ searchParams }: SearchParams) {
-  const range = await resolveCurrentRange(await searchParams);
+  const timeZone = await getUserTimeZone();
+  const range = await resolveCurrentRange(await searchParams, timeZone);
   const stats = await getDashboardStats(range);
 
   return (
@@ -229,10 +233,11 @@ async function Statistics({ searchParams }: SearchParams) {
 // Same range and same cached statistics as above, further down the page,
 // with the practice done in that range.
 async function ResponseBreakdown({ searchParams }: SearchParams) {
-  const range = await resolveCurrentRange(await searchParams);
+  const timeZone = await getUserTimeZone();
+  const range = await resolveCurrentRange(await searchParams, timeZone);
   const [stats, practice] = await Promise.all([
     getDashboardStats(range),
-    getPracticeSteps(range),
+    getPracticeSteps(range, timeZone),
   ]);
 
   if (stats.summary.total === 0) {
@@ -275,7 +280,8 @@ async function ResponseBreakdown({ searchParams }: SearchParams) {
 }
 
 async function Weekly() {
-  const weeks = await getWeeklyApplications();
+  const timeZone = await getUserTimeZone();
+  const weeks = await getWeeklyApplications(timeZone);
 
   return (
     <WeeklyChart
@@ -288,7 +294,10 @@ async function Weekly() {
 }
 
 async function FollowUpList() {
-  const items = await getFollowUpItems();
+  const [items, timeZone] = await Promise.all([
+    getFollowUpItems(),
+    getUserTimeZone(),
+  ]);
 
   if (items.length === 0) {
     return (
@@ -326,7 +335,7 @@ async function FollowUpList() {
               <p className="text-xs text-muted-foreground">
                 Follow-up terakhir:{" "}
                 {item.lastFollowedUpAt
-                  ? formatDateTime(item.lastFollowedUpAt)
+                  ? formatDateTime(item.lastFollowedUpAt, timeZone)
                   : "belum pernah"}
               </p>
             </div>

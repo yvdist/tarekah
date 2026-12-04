@@ -29,7 +29,11 @@ const INTERVIEW_TYPES: Record<PracticeInterviewType, string> = {
   hr_screening: "an HR screening",
   behavioral: "a behavioral interview",
   technical_backend: "a technical backend interview",
+  technical_general: "a general technical interview",
+  system_design: "a system design interview",
   system_design_light: "a light system design interview",
+  case_study: "a case study interview",
+  cv_deep_dive: "a CV and project deep dive interview",
   ai_builder: "an interview about building products with AI",
 };
 

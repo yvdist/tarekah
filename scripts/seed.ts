@@ -153,6 +153,10 @@ const SOURCE_RESPONSE: Record<JobSource, number> = {
   glints: 0.42,
   jobstreet: 0.2,
   kalibrr: 0.3,
+  wellfound: 0.4,
+  mercor: 0.35,
+  company_site: 0.28,
+  remote_board: 0.32,
   referral: 0.8,
   other: 0.25,
 };

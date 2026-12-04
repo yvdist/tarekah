@@ -29,6 +29,7 @@ import { AddInterviewButton } from "@/features/interviews/components/interview-a
 import { InterviewList } from "@/features/interviews/components/interview-list";
 import { getInterviews } from "@/features/interviews/queries";
 import { getPracticeOffer } from "@/features/practice/queries";
+import { getUserTimeZone } from "@/features/settings/queries";
 
 export const metadata: Metadata = { title: "Detail lamaran" };
 
@@ -56,7 +57,10 @@ async function ApplicationDetails({
   params,
 }: Pick<PageProps<"/applications/[id]">, "params">) {
   const { id } = await params;
-  const application = await getApplication(id);
+  const [application, timeZone] = await Promise.all([
+    getApplication(id),
+    getUserTimeZone(),
+  ]);
 
   return (
     <>
@@ -183,10 +187,15 @@ async function ApplicationDetails({
 
           <Panel
             title="Interview"
-            action={<AddInterviewButton applicationId={application.id} />}
+            action={
+              <AddInterviewButton
+                applicationId={application.id}
+                timeZone={timeZone}
+              />
+            }
           >
             <Suspense fallback={<TextSkeleton />}>
-              <Interviews applicationId={application.id} />
+              <Interviews applicationId={application.id} timeZone={timeZone} />
             </Suspense>
           </Panel>
 
@@ -201,7 +210,10 @@ async function ApplicationDetails({
             parent, so the heading stays a direct child of the section. */}
         <section className="flex flex-col gap-5 rounded-lg border bg-card p-5 sm:p-6">
           <h2 className="text-[0.9375rem] font-medium">Riwayat status</h2>
-          <StatusTimeline events={application.statusEvents} />
+          <StatusTimeline
+            events={application.statusEvents}
+            timeZone={timeZone}
+          />
         </section>
       </div>
     </>
@@ -232,8 +244,19 @@ async function PracticeLink({
   );
 }
 
-async function Interviews({ applicationId }: { applicationId: string }) {
-  return <InterviewList interviews={await getInterviews(applicationId)} />;
+async function Interviews({
+  applicationId,
+  timeZone,
+}: {
+  applicationId: string;
+  timeZone: string;
+}) {
+  return (
+    <InterviewList
+      interviews={await getInterviews(applicationId)}
+      timeZone={timeZone}
+    />
+  );
 }
 
 async function Contacts({ applicationId }: { applicationId: string }) {

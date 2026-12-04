@@ -3,14 +3,17 @@ import { Markdown } from "@/components/markdown";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/features/applications/format";
 import { QUESTION_READINESS_LABELS } from "@/features/questions/labels";
+import { DEFAULT_TIME_ZONE } from "@/lib/timezone";
 import { INTERVIEW_STAGE_LABELS } from "../labels";
 import type { InterviewListItem } from "../queries";
 import { InterviewRowActions } from "./interview-actions";
 
 export function InterviewList({
   interviews,
+  timeZone = DEFAULT_TIME_ZONE,
 }: {
   interviews: InterviewListItem[];
+  timeZone?: string;
 }) {
   if (interviews.length === 0) {
     return (
@@ -31,7 +34,7 @@ export function InterviewList({
                   {INTERVIEW_STAGE_LABELS[interview.stage]}
                 </Badge>
                 <span className="text-sm">
-                  {formatDateTime(interview.scheduledAt)}
+                  {formatDateTime(interview.scheduledAt, timeZone)}
                 </span>
               </div>
               {interview.interviewers ? (
@@ -40,7 +43,7 @@ export function InterviewList({
                 </p>
               ) : null}
             </div>
-            <InterviewRowActions interview={interview} />
+            <InterviewRowActions interview={interview} timeZone={timeZone} />
           </div>
           {interview.questions.length > 0 ? (
             <div className="flex flex-col gap-1">

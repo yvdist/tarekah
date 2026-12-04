@@ -10,7 +10,11 @@ import {
 export const QUESTION_CATEGORY_LABELS: Record<QuestionCategory, string> = {
   behavioral: "Behavioral",
   technical_backend: "Teknis backend",
+  technical_frontend: "Teknis frontend",
   system_design: "System design",
+  product_design: "Produk & desain",
+  data_analytics: "Data & analitik",
+  general_technical: "Teknis umum",
   ai_llm: "AI dan LLM",
   hr_general: "HR umum",
   other: "Lainnya",

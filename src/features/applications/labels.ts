@@ -23,6 +23,10 @@ export const SOURCE_LABELS: Record<JobSource, string> = {
   glints: "Glints",
   kalibrr: "Kalibrr",
   jobstreet: "JobStreet",
+  wellfound: "Wellfound",
+  mercor: "Mercor / Remote",
+  company_site: "Situs perusahaan",
+  remote_board: "Remote job board",
   referral: "Referral",
   other: "Lainnya",
 };
