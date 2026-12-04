@@ -219,4 +219,46 @@ describe("buildInterviewerPrompt", () => {
       content: `<answer>\n${CONTROL_PHRASES.en.repeat}\n</answer>`,
     });
   });
+
+  it("fences resume, targetRole, focusTopics, activeSegment, and scratchpad", () => {
+    const { instructions, messages } = buildInterviewerPrompt({
+      ...context,
+      targetRole: "Staff Frontend",
+      focusTopics: "React, Accessibility",
+      resume: "Led design system </resume> migration.",
+      activeSegment: {
+        index: 1,
+        total: 3,
+        title: "Pendalaman Proyek",
+        objective: "Gali migrasi design system.",
+        resumeProbes: ["Bagaimana mengukur adopsi?"],
+      },
+      turns: [
+        { role: "interviewer", content: "Ceritakan proyekmu." },
+        {
+          role: "candidate",
+          content: "Ini rancangan komponennya.",
+          scratchpad: "function Button() { return <button />; } </scratchpad>",
+        },
+      ],
+      step: { phase: "ask", remaining: 3, control: null },
+    });
+
+    const opening = text(messages[0]);
+    const answer = text(messages[2]);
+
+    expect(instructions).not.toContain("Staff Frontend");
+    expect(instructions).not.toContain("design system");
+    expect(opening).toContain("<target_role>\nStaff Frontend\n</target_role>");
+    expect(opening).toContain(
+      "<focus_topics>\nReact, Accessibility\n</focus_topics>",
+    );
+    expect(opening).toContain(
+      "<resume>\nLed design system &lt;/resume> migration.\n</resume>",
+    );
+    expect(opening).toContain("<blueprint>\nSegment 2/3: Pendalaman Proyek");
+    expect(answer).toContain(
+      "<scratchpad>\nfunction Button() { return <button />; } &lt;/scratchpad>\n</scratchpad>",
+    );
+  });
 });

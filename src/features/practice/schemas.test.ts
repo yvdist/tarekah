@@ -151,6 +151,11 @@ describe("simulationSettingsSchema", () => {
     expect(simulationSettingsSchema.parse(settings)).toEqual({
       ...settings,
       applicationId: null,
+      documentId: null,
+      targetRole: null,
+      focusTopics: null,
+      timedMode: false,
+      showReadinessSignal: false,
     });
   });
 
@@ -186,7 +191,12 @@ describe("simulationTurnSchema", () => {
         kind: "answer",
         text: "  Jawaban.  ",
       }),
-    ).toEqual({ sessionId: QUESTION_ID, kind: "answer", text: "Jawaban." });
+    ).toEqual({
+      sessionId: QUESTION_ID,
+      kind: "answer",
+      text: "Jawaban.",
+      scratchpad: null,
+    });
   });
 
   it("refuses an empty or oversized answer", () => {
@@ -225,7 +235,7 @@ describe("simulationTurnSchema", () => {
 });
 
 describe("simulationSummarySchema", () => {
-  const summary = {
+  const summaryV1 = {
     overallStrengths: ["Runtut."],
     focusAreas: [{ aspect: "structure", note: "Mulai dari hasil." }],
     perQuestion: [
@@ -235,6 +245,21 @@ describe("simulationSummarySchema", () => {
     storySuggestions: [
       { question: "Apa?", storyId: null, suggestion: "Tulis cerita." },
     ],
+  };
+
+  const summary = {
+    ...summaryV1,
+    rubric: [
+      {
+        dimension: "communication",
+        rating: "solid",
+        evidence: "Runtut.",
+        nextStep: "Persingkat pembukaan.",
+      },
+    ],
+    blindSpots: ["Belum membahas rollback."],
+    readinessSignal: "borderline",
+    readinessNote: "Perlu contoh metrik hasil.",
   };
 
   it("accepts a summary with or without a story id", () => {
@@ -266,25 +291,41 @@ describe("simulationSummarySchema", () => {
     ).toBe(false);
   });
 
-  it("has no field for a score", () => {
+  it("has no field for a numeric score", () => {
     const shape = JSON.stringify(z.toJSONSchema(simulationSummarySchema));
 
-    expect(shape).not.toMatch(/score|rating|grade|number|integer/i);
+    expect(shape).not.toMatch(/score|grade|number|integer/i);
   });
 
   it("accepts the canned summary of the fake provider", () => {
     expect(simulationSummarySchema.parse(FAKE_SUMMARY)).toEqual(FAKE_SUMMARY);
   });
 
-  it("reads a stored summary with what produced it", () => {
-    const stored = {
-      promptVersion: "simulation-summary-v1",
+  it("reads a stored summary (v2 and legacy v1) with what produced it", () => {
+    const storedV2 = {
+      promptVersion: "simulation-summary-v2",
       provider: "deepseek",
       model: "deepseek-flash",
       result: summary,
     };
+    const storedV1 = {
+      promptVersion: "simulation-summary-v1",
+      provider: "deepseek",
+      model: "deepseek-flash",
+      result: summaryV1,
+    };
 
-    expect(storedSummarySchema.parse(stored)).toEqual(stored);
+    expect(storedSummarySchema.parse(storedV2)).toEqual(storedV2);
+    expect(storedSummarySchema.parse(storedV1)).toEqual({
+      ...storedV1,
+      result: {
+        ...summaryV1,
+        rubric: [],
+        blindSpots: [],
+        readinessSignal: null,
+        readinessNote: "",
+      },
+    });
     expect(storedSummarySchema.safeParse(summary).success).toBe(false);
     expect(storedSummarySchema.safeParse(null).success).toBe(false);
   });

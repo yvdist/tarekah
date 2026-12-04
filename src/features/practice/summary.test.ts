@@ -52,6 +52,17 @@ const summary: SimulationSummary = {
       suggestion: "Cerita migrasimu menjawab ini.",
     },
   ],
+  rubric: [
+    {
+      dimension: "communication",
+      rating: "solid",
+      evidence: "Penjelasan alur migrasi runtut.",
+      nextStep: "Ringkas konteks awal menjadi dua kalimat.",
+    },
+  ],
+  blindSpots: ["Belum membahas strategi rollback."],
+  readinessSignal: "borderline",
+  readinessNote: "Sudah menunjukkan kepemimpinan, perlu contoh metrik hasil.",
 };
 
 type Generate = NonNullable<
@@ -176,6 +187,10 @@ describe("tidySummary", () => {
         ],
         extractedQuestions: [],
         storySuggestions: [],
+        rubric: [],
+        blindSpots: [],
+        readinessSignal: "borderline",
+        readinessNote: "",
       },
       [],
     );
