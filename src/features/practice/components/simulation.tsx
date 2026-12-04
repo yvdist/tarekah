@@ -111,12 +111,14 @@ const SUMMARY_FAILED_MESSAGE = "Ringkasan gagal diminta. Coba lagi.";
 // tab or a provider that fails loses nothing.
 export function Simulation({
   session,
+  settingsSummary,
   transcriptionProvider,
   speechProvider = null,
   realtimeProvider = null,
   summaryReady = false,
 }: {
   session: SimulationDetail;
+  settingsSummary?: string;
   // Whose key turns a recording into text where the browser cannot listen.
   transcriptionProvider: TranscriptionProvider | null;
   // Whose key synthesizes natural interviewer audio when available.
@@ -679,8 +681,8 @@ export function Simulation({
   });
 
   const answerPanel = (
-    <Panel
-      title={
+    <section
+      aria-label={
         stale
           ? "Sesi ditutup"
           : realtimeLive
@@ -689,9 +691,10 @@ export function Simulation({
               ? "Giliranmu"
               : "Interviewer"
       }
+      className="rounded-xl border bg-card px-4 py-3"
     >
       {stale ? (
-        <div className="flex flex-col items-start gap-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <p>
             Sesi ini sudah lebih dari {ABANDON_AFTER_HOURS} jam tidak
             dilanjutkan, jadi ditutup di sini.{" "}
@@ -715,7 +718,7 @@ export function Simulation({
       ) : reply.kind === "not_configured" ? (
         <AiInvite simulation />
       ) : reply.kind === "error" ? (
-        <div className="flex flex-col items-start gap-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <p role="alert">
             {reply.message} Percakapanmu sudah tersimpan, jadi tidak ada yang
             perlu diulang.
@@ -738,26 +741,13 @@ export function Simulation({
           Interviewer sedang menjawab…
         </p>
       ) : realtimeLive ? (
-        <div className="flex flex-col items-start gap-3 text-sm">
-          <p className="text-muted-foreground">
-            {realtime.status === "connecting"
-              ? "Menyiapkan koneksi suara langsung…"
-              : "Bicara langsung seperti interview sungguhan. Jawabanmu otomatis tersimpan ke transkrip."}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => setConfirmEnd(true)}
-            >
-              Akhiri sesi
-            </Button>
-          </div>
-        </div>
+        <p className="text-xs text-muted-foreground">
+          {realtime.status === "connecting"
+            ? "Menyiapkan koneksi suara langsung…"
+            : "Bicara langsung seperti interview sungguhan. Jawabanmu otomatis tersimpan ke transkrip."}
+        </p>
       ) : step.actor === "interviewer" ? (
-        <div className="flex flex-col items-start gap-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <p className="text-muted-foreground">
             {turnCount === 0
               ? "Tidak ada yang menilai di sini. Ambil napas dulu, lalu mulai saat kamu siap."
@@ -774,7 +764,7 @@ export function Simulation({
           )}
           noValidate
         >
-          <FieldGroup>
+          <FieldGroup className="gap-2.5">
             <Field data-invalid={!!errors.text}>
               <FieldLabel htmlFor={`${id}-text`} className="sr-only">
                 Jawabanmu
@@ -786,8 +776,8 @@ export function Simulation({
                   !!errors.text && `${id}-text-error`,
                 )}
                 aria-required
-                rows={6}
-                className="min-h-36"
+                rows={2}
+                className="max-h-32 min-h-14 resize-y"
                 placeholder="Jawab seperti kamu mengucapkannya."
                 aria-invalid={!!errors.text}
                 disabled={busy}
@@ -797,7 +787,7 @@ export function Simulation({
               />
               <FieldDescription
                 id={`${id}-text-description`}
-                className="flex justify-between gap-4"
+                className="flex justify-between gap-4 text-xs"
               >
                 <span>Jeda itu wajar. Tidak ada batas waktu.</span>
                 <span className="font-figure">
@@ -808,7 +798,7 @@ export function Simulation({
             </Field>
 
             {autoSendSeconds !== null ? (
-              <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/50 px-3 py-2 text-xs">
+              <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/50 px-3 py-1.5 text-xs">
                 <span>
                   Mengirim otomatis dalam{" "}
                   <span className="font-figure font-semibold">
@@ -829,26 +819,26 @@ export function Simulation({
               </div>
             ) : null}
 
-            <VoiceInput
-              transcriptionProvider={transcriptionProvider}
-              language={session.language}
-              disabled={busy}
-              read={() => form.getValues("text")}
-              write={(text) =>
-                form.setValue("text", text, {
-                  shouldDirty: true,
-                  shouldValidate: form.formState.isSubmitted,
-                })
-              }
-              onListening={setListening}
-              onSpoken={(seconds) =>
-                setSpokenSeconds((total) => total + seconds)
-              }
-              // The interviewer's voice would be heard as part of the answer.
-              onStart={stopInterviewerVoice}
-            />
+            <div className="flex flex-wrap items-center gap-2 border-t pt-2.5">
+              <VoiceInput
+                transcriptionProvider={transcriptionProvider}
+                language={session.language}
+                disabled={busy}
+                read={() => form.getValues("text")}
+                write={(text) =>
+                  form.setValue("text", text, {
+                    shouldDirty: true,
+                    shouldValidate: form.formState.isSubmitted,
+                  })
+                }
+                onListening={setListening}
+                onSpoken={(seconds) =>
+                  setSpokenSeconds((total) => total + seconds)
+                }
+                // The interviewer's voice would be heard as part of the answer.
+                onStart={stopInterviewerVoice}
+              />
 
-            <div className="flex flex-wrap items-center gap-2 border-t pt-5">
               {step.controlsLeft > 0
                 ? CONTROL_KINDS.map((kind) => (
                     <Button
@@ -863,15 +853,7 @@ export function Simulation({
                     </Button>
                   ))
                 : null}
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => setConfirmEnd(true)}
-              >
-                Akhiri sesi
-              </Button>
+
               <Button
                 type="submit"
                 disabled={busy || listening}
@@ -886,12 +868,18 @@ export function Simulation({
       {lastSpokenSeconds > 0 && !stale ? (
         <SpokenDuration seconds={lastSpokenSeconds} earlier />
       ) : null}
-    </Panel>
+    </section>
   );
 
   return (
     <div className="flex flex-col gap-4">
       <InterviewRoom
+        settingsSummary={settingsSummary}
+        application={session.application}
+        answers={answers}
+        maxTurns={session.maxTurns}
+        onRequestEnd={() => setConfirmEnd(true)}
+        endDisabled={busy}
         segmentInfo={
           activeSegment
             ? {

@@ -16,6 +16,8 @@ export type InterviewerPersona = {
   roleLabel: string;
   roleLabelEn: string;
   subtitle: string;
+  portraitSrc: string;
+  portraitAlt: string;
 };
 
 export type InterviewerAvatarProps = {
@@ -38,6 +40,8 @@ export const INTERVIEWER_PERSONAS: Record<
     roleLabel: "Talent Acquisition",
     roleLabelEn: "Talent Acquisition",
     subtitle: "Tenang dan suportif",
+    portraitSrc: "/images/interviewers/rani.jpg",
+    portraitAlt: "Rani Kusuma, Talent Acquisition",
   },
   bima: {
     id: "bima",
@@ -46,6 +50,8 @@ export const INTERVIEWER_PERSONAS: Record<
     roleLabel: "Engineering Manager",
     roleLabelEn: "Engineering Manager",
     subtitle: "Terstruktur dan analitis",
+    portraitSrc: "/images/interviewers/bima.jpg",
+    portraitAlt: "Bima Pratama, Engineering Manager",
   },
   nadia: {
     id: "nadia",
@@ -54,6 +60,8 @@ export const INTERVIEWER_PERSONAS: Record<
     roleLabel: "Tech Lead",
     roleLabelEn: "Tech Lead",
     subtitle: "Fokus pada kedalaman teknis",
+    portraitSrc: "/images/interviewers/nadia.jpg",
+    portraitAlt: "Nadia Larasati, Tech Lead",
   },
 };
 

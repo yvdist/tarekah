@@ -381,6 +381,8 @@ test("speaks an answer in a simulation and has the reply read aloud", async ({
   const answer = page.getByLabel("Jawabanmu", { exact: true });
   const readAloud = page.getByRole("button", { name: "Bacakan pertanyaan" });
 
+  await page.getByRole("button", { name: /^Percakapan/ }).click();
+
   // Off until asked for: the opening question is not read out.
   await expect(readAloud).toHaveAttribute("aria-pressed", "false");
   await page.getByRole("button", { name: "Mulai interview" }).click();
