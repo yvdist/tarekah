@@ -2,7 +2,7 @@
 
 Job Application Tracker. Dokumen ini memuat rancangan skema database, daftar route, dan rencana fase. Konvensi kode ada di `CLAUDE.md`.
 
-Status: **Fase 0 sampai 11 selesai.** Aplikasi live di <https://tarekah.vercel.app> (v0.2.0). Skema di bawah sudah diterapkan lewat `drizzle/0000_init.sql`, `0001_follow_up.sql`, `0002_interview_prep.sql`, `0003_byok_practice.sql`, `0004_deepseek_provider.sql` dan `0005_drop_interviews_questions.sql`. Pekerjaan susulan ada di bawah tabel fase.
+Status: **Fase 0 sampai 12 selesai.** Aplikasi live di <https://tarekah.vercel.app> (v0.2.0). Skema di bawah sudah diterapkan lewat `drizzle/0000_init.sql`, `0001_follow_up.sql`, `0002_interview_prep.sql`, `0003_byok_practice.sql`, `0004_deepseek_provider.sql`, `0005_drop_interviews_questions.sql` dan `0006_faithful_skullbuster.sql`. Pekerjaan susulan ada di bawah tabel fase.
 
 ## Keputusan
 
@@ -384,6 +384,7 @@ Interview dan perubahan status dikelola di halaman detail lamaran, tanpa route s
 | 10 | Simulasi interview dan persiapan dari lamaran: aturan giliran di server (`simulation.ts`), prompt interviewer dan ringkasan, balasan yang di-stream lewat Server Action, ringkasan tanpa skor dengan simpan pertanyaan dan saran cerita, riwayat sesi di Latihan, tombol "Latihan untuk interview ini" di detail lamaran, léngkah latihan di dashboard. Tanpa migration. Spec: `docs/specs/phase-3-interview-simulation.md` | Simulasi bisa dijalankan dari sebuah lamaran sampai ringkasan, dilanjutkan setelah muat ulang, dan pertanyaannya masuk bank sekali |
 
 | 11 | Menjawab dengan suara: mikrofon di kotak jawaban latihan singkat dan simulasi lewat pengenal ucapan browser (`SpeechRecognition`), dengan pemberitahuan ke mana audio pergi sebelum pemakaian pertama; transkrip masuk ke field yang sama dan disunting sebelum dikirim; durasi jawaban sebagai informasi; suara interviewer lewat `speechSynthesis`, mati secara bawaan. Tanpa migration dan tanpa perubahan server. Spec: `docs/specs/phase-4-voice-input.md` ("Fase 4" di sana) | Satu pertanyaan bisa dijawab dengan suara, disunting, lalu mendapat masukan; di browser tanpa dukungan jalur ketik tidak berubah |
+| 12 | Fondasi publik & BYOK: tambah provider `openrouter` & `groq` (termasuk transkripsi Whisper di Groq) beserta panduan BYOK gratis; ekstraksi teks PDF CV (`unpdf`, hanya simpan `documents.content` di Postgres); generalisasi tipe & level interview serta sumber loker remote; zona waktu dinamis di `user_settings.time_zone`; halaman `/privacy`, `/terms` dan hapus akun permanen | Semua pemeriksaan (`lint`, `typecheck`, `format:check`, `test`, `build`) lolos dan migrasi `0006` teruji di PGlite |
 
 Cadangan transkripsi (bagian B di spec) ikut Fase 11: di browser tanpa pengenal ucapan, jawaban direkam (`MediaRecorder`, Opus 32 kbps, paling lama 180 detik dan 1,5 MB) lalu diubah jadi teks lewat Server Action dengan key tersimpan mana pun yang bisa, tidak harus provider yang aktif. Hanya Google (`gemini-3.5-transcribe`) dan OpenAI (`gpt-transcribe`) yang punya model transkripsi; Anthropic dan DeepSeek tidak. Tanpa key seperti itu, pengguna diarahkan ke Chrome atau Safari. Di fase yang sama perusahaan mendapat form edit untuk website dan catatan, yang dibaca interviewer saat simulasi.
 
