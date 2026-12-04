@@ -50,6 +50,13 @@
       "when": 1796364588788,
       "tag": "0006_faithful_skullbuster",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796368991493,
+      "tag": "0007_bouncy_norrin_radd",
+      "breakpoints": true
     }
   ]
 }

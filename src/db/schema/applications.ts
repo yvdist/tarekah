@@ -5,6 +5,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -47,6 +48,8 @@ export const applications = pgTable(
     }),
     notes: text(),
     jobDescription: text(),
+    // Cached CV-to-JD match analysis, validated with Zod when read.
+    cvAnalysis: jsonb(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
