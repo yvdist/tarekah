@@ -12,6 +12,8 @@ export const documents = pgTable(
     label: text().notNull(),
     url: text(),
     notes: text(),
+    // Extracted PDF text or pasted resume/cover-letter content for AI context.
+    content: text(),
     isArchived: boolean().notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

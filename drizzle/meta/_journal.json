@@ -43,6 +43,13 @@
       "when": 1791826112275,
       "tag": "0005_drop_interviews_questions",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796364588788,
+      "tag": "0006_faithful_skullbuster",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   index,
   integer,
@@ -12,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { applications } from "./applications";
 import { createdAt, id, userId } from "./columns";
+import { documents } from "./documents";
 import {
   practiceInterviewType,
   practiceLanguage,
@@ -34,11 +36,19 @@ export const practiceSessions = pgTable(
     applicationId: uuid().references(() => applications.id, {
       onDelete: "set null",
     }),
+    documentId: uuid().references(() => documents.id, {
+      onDelete: "set null",
+    }),
     mode: practiceMode().notNull(),
     interviewType: practiceInterviewType(),
     level: practiceLevel(),
     tone: practiceTone(),
     maxTurns: integer(),
+    targetRole: text(),
+    focusTopics: text(),
+    timedMode: boolean().notNull().default(false),
+    showReadinessSignal: boolean().notNull().default(false),
+    blueprint: jsonb(),
     language: practiceLanguage().notNull(),
     status: practiceSessionStatus().notNull().default("in_progress"),
     startedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -68,6 +78,7 @@ export const practiceTurns = pgTable(
     position: integer().notNull(),
     role: practiceTurnRole().notNull(),
     content: text().notNull(),
+    scratchpad: text(),
     questionId: uuid().references(() => questions.id, {
       onDelete: "set null",
     }),
