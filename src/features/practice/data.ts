@@ -11,6 +11,7 @@ import {
 import {
   applications,
   companies,
+  documents,
   interviews,
   practiceSessions,
   practiceTurns,
@@ -32,7 +33,8 @@ import {
 import type { ApplicationContext } from "./prompts/blocks";
 import { normalizeQuestionText } from "./same-question";
 import type {
-  SimulationSummary,
+  NormalizedSimulationSummary,
+  StoredBlueprint,
   StoredFeedback,
   StoredSummary,
   TurnOrigin,
@@ -314,15 +316,54 @@ export async function addFollowUpQuestion(
 
 export type SimulationSettingsRow = {
   applicationId: string | null;
+  documentId?: string | null;
   interviewType: PracticeInterviewType;
   level: PracticeLevel;
   tone: PracticeTone;
   language: PracticeLanguage;
   maxTurns: number;
+  targetRole?: string | null;
+  focusTopics?: string | null;
+  timedMode?: boolean;
+  showReadinessSignal?: boolean;
 };
 
+export async function findDocumentContent(
+  db: Database,
+  userId: string,
+  documentId: string,
+) {
+  const [doc] = await db
+    .select({
+      id: documents.id,
+      label: documents.label,
+      content: documents.content,
+    })
+    .from(documents)
+    .where(and(eq(documents.id, documentId), eq(documents.userId, userId)))
+    .limit(1);
+
+  return doc ?? null;
+}
+
+export async function findApplicationCvId(
+  db: Database,
+  userId: string,
+  applicationId: string,
+) {
+  const [row] = await db
+    .select({ cvDocumentId: applications.cvDocumentId })
+    .from(applications)
+    .where(
+      and(eq(applications.id, applicationId), eq(applications.userId, userId)),
+    )
+    .limit(1);
+
+  return row?.cvDocumentId ?? null;
+}
+
 // Starts a simulation with nothing said yet. Returns null when the
-// application is not the user's.
+// application or document is not the user's.
 export async function createSimulationSession(
   db: Database,
   userId: string,
@@ -331,6 +372,13 @@ export async function createSimulationSession(
   if (
     settings.applicationId &&
     !(await findOwnedApplicationId(db, userId, settings.applicationId))
+  ) {
+    return null;
+  }
+
+  if (
+    settings.documentId &&
+    !(await findDocumentContent(db, userId, settings.documentId))
   ) {
     return null;
   }
@@ -346,11 +394,17 @@ export async function createSimulationSession(
 const sessionColumns = {
   id: practiceSessions.id,
   applicationId: practiceSessions.applicationId,
+  documentId: practiceSessions.documentId,
   interviewType: practiceSessions.interviewType,
   level: practiceSessions.level,
   tone: practiceSessions.tone,
   language: practiceSessions.language,
   maxTurns: practiceSessions.maxTurns,
+  targetRole: practiceSessions.targetRole,
+  focusTopics: practiceSessions.focusTopics,
+  timedMode: practiceSessions.timedMode,
+  showReadinessSignal: practiceSessions.showReadinessSignal,
+  blueprint: practiceSessions.blueprint,
   status: practiceSessions.status,
   startedAt: practiceSessions.startedAt,
   endedAt: practiceSessions.endedAt,
@@ -401,6 +455,7 @@ export async function findSimulation(
       position: practiceTurns.position,
       role: practiceTurns.role,
       content: practiceTurns.content,
+      scratchpad: practiceTurns.scratchpad,
       createdAt: practiceTurns.createdAt,
     })
     .from(practiceTurns)
@@ -473,10 +528,19 @@ export async function findApplicationContext(
 }
 
 export type CandidateTurnInput =
-  { kind: "answer"; text: string } | { kind: ControlKind };
+  | { kind: "answer"; text: string; scratchpad?: string | null }
+  | { kind: ControlKind };
 
 export type CandidateTurnOutcome =
-  | { status: "saved"; turn: { id: string; position: number; content: string } }
+  | {
+      status: "saved";
+      turn: {
+        id: string;
+        position: number;
+        content: string;
+        scratchpad: string | null;
+      };
+    }
   // Not the user's simulation.
   | { status: "not_found" }
   // Over, or left alone for too long.
@@ -536,11 +600,13 @@ export async function appendCandidateTurn(
           input.kind === "answer"
             ? input.text
             : CONTROL_PHRASES[session.language][input.kind],
+        scratchpad: input.kind === "answer" ? (input.scratchpad ?? null) : null,
       })
       .returning({
         id: practiceTurns.id,
         position: practiceTurns.position,
         content: practiceTurns.content,
+        scratchpad: practiceTurns.scratchpad,
       });
 
     return { status: "saved", turn };
@@ -642,6 +708,61 @@ export async function endSimulation(
 
     return { status };
   });
+}
+
+export async function saveSimulationBlueprint(
+  db: Database,
+  userId: string,
+  sessionId: string,
+  blueprint: StoredBlueprint,
+) {
+  const updated = await db
+    .update(practiceSessions)
+    .set({ blueprint })
+    .where(
+      and(
+        eq(practiceSessions.id, sessionId),
+        eq(practiceSessions.userId, userId),
+        eq(practiceSessions.mode, "simulation"),
+        isNull(practiceSessions.blueprint),
+      ),
+    )
+    .returning({ id: practiceSessions.id });
+
+  return updated.length > 0;
+}
+
+export async function findInterviewerTurn(
+  db: Database,
+  userId: string,
+  sessionId: string,
+  turnId: string,
+) {
+  const [row] = await db
+    .select({
+      content: practiceTurns.content,
+      language: practiceSessions.language,
+    })
+    .from(practiceTurns)
+    .innerJoin(
+      practiceSessions,
+      and(
+        eq(practiceSessions.id, practiceTurns.sessionId),
+        eq(practiceSessions.userId, userId),
+        eq(practiceSessions.mode, "simulation"),
+      ),
+    )
+    .where(
+      and(
+        eq(practiceTurns.id, turnId),
+        eq(practiceTurns.sessionId, sessionId),
+        eq(practiceTurns.userId, userId),
+        eq(practiceTurns.role, "interviewer"),
+      ),
+    )
+    .limit(1);
+
+  return row ?? null;
 }
 
 // Writes the closing summary once. Returns false when the session is not the
@@ -820,7 +941,7 @@ export type SummaryView = Awaited<ReturnType<typeof describeSummary>>;
 export async function describeSummary(
   db: Database,
   userId: string,
-  summary: SimulationSummary,
+  summary: NormalizedSimulationSummary,
 ) {
   const [extracted, suggested] = await Promise.all([
     findQuestionsInBank(db, userId, summary.extractedQuestions),
@@ -865,6 +986,10 @@ export async function describeSummary(
         linked: story !== null && linkedIds.includes(story.id),
       };
     }),
+    rubric: summary.rubric,
+    blindSpots: summary.blindSpots,
+    readinessSignal: summary.readinessSignal,
+    readinessNote: summary.readinessNote,
   };
 }
 

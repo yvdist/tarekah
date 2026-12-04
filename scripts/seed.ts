@@ -435,6 +435,10 @@ const SIMULATION_SUMMARY: StoredSummary = {
           "Cerita ini menunjukkan caramu membatasi risiko sebelum memutuskan. Pakai bagian aksinya.",
       },
     ],
+    rubric: [],
+    blindSpots: [],
+    readinessSignal: null,
+    readinessNote: "",
   },
 };
 

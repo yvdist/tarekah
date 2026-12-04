@@ -560,6 +560,7 @@ describe("appendCandidateTurn", () => {
         id: expect.any(String),
         position: 1,
         content: "Saya memimpin migrasi.",
+        scratchpad: null,
       },
     });
     expect(await say(userId, sessionId)).toEqual({ status: "waiting" });
@@ -779,6 +780,10 @@ describe("saveSessionSummary", () => {
       perQuestion: [],
       extractedQuestions: [],
       storySuggestions: [],
+      rubric: [],
+      blindSpots: [],
+      readinessSignal: null,
+      readinessNote: "",
     },
   };
 
@@ -1125,6 +1130,10 @@ describe("describeSummary", () => {
           { question: "Kenapa pindah?", storyId: null, suggestion: "Tulis." },
           { question: "apa kelemahanmu", storyId: null, suggestion: "Sudah." },
         ],
+        rubric: [],
+        blindSpots: [],
+        readinessSignal: null,
+        readinessNote: "",
       }),
     ).toEqual({
       overallStrengths: ["Runtut."],
@@ -1167,6 +1176,10 @@ describe("describeSummary", () => {
           linked: true,
         },
       ],
+      rubric: [],
+      blindSpots: [],
+      readinessSignal: null,
+      readinessNote: "",
     });
   });
 });

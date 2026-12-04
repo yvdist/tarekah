@@ -1,7 +1,9 @@
 "use server";
 
+import { generateSpeech } from "ai";
 import { updateTag } from "next/cache";
 import { after } from "next/server";
+import { z } from "zod";
 import { db } from "@/db";
 import type {
   AiProvider,
@@ -11,8 +13,10 @@ import { findActiveProvider } from "@/features/ai/data";
 import { AI_ERROR_MESSAGES, reportAiError } from "@/features/ai/errors";
 import {
   getModelForUser,
+  getSpeechModelForUser,
   getTranscriptionModelForUser,
 } from "@/features/ai/model";
+import { SPEECH_VOICES } from "@/features/ai/speech";
 import { storyIdSchema } from "@/features/stories/schemas";
 import { type ActionResult, invalidResult } from "@/lib/action-result";
 import { requireUser } from "@/lib/auth";
@@ -25,7 +29,9 @@ import {
   describeSummary,
   endSimulation,
   findApplicationContext,
+  findDocumentContent,
   findDrillSession,
+  findInterviewerTurn,
   findSimulation,
   linkStoryToSessionQuestion,
   listLinkedStories,
@@ -36,6 +42,7 @@ import {
 } from "./data";
 import { generateDrillFeedback } from "./feedback";
 import {
+  ensureSessionBlueprint,
   prepareInterviewerTurn,
   type ReplyEvent,
   type SavedTurn,
@@ -233,8 +240,8 @@ export async function startSimulation(
   if (!session) {
     return {
       ok: false,
-      message: "Lamaran tidak ditemukan.",
-      fieldErrors: { applicationId: ["Lamaran tidak ditemukan"] },
+      message: "Lamaran atau dokumen tidak ditemukan.",
+      fieldErrors: { applicationId: ["Pilihan tidak ditemukan"] },
     };
   }
 
@@ -335,15 +342,15 @@ export async function streamInterviewerReply(
     return { status: "not_found" };
   }
 
-  const prepared = await prepareInterviewerTurn(
+  const initial = await prepareInterviewerTurn(
     db,
     user.id,
     parsed.data,
     Date.now(),
   );
 
-  if (prepared.status !== "ready") {
-    return { status: prepared.status };
+  if (initial.status !== "ready") {
+    return { status: initial.status };
   }
 
   let resolved;
@@ -359,6 +366,19 @@ export async function streamInterviewerReply(
 
   if (!resolved) {
     return { status: "not_configured" };
+  }
+
+  await ensureSessionBlueprint(db, user.id, parsed.data, resolved, Date.now());
+
+  const prepared = await prepareInterviewerTurn(
+    db,
+    user.id,
+    parsed.data,
+    Date.now(),
+  );
+
+  if (prepared.status !== "ready") {
+    return { status: prepared.status };
   }
 
   const { readable, writable } = new TransformStream<ReplyEvent, ReplyEvent>();
@@ -465,9 +485,12 @@ export async function requestSimulationSummary(
 
     provider = resolved.provider;
 
-    const [application, stories] = await Promise.all([
+    const [application, doc, stories] = await Promise.all([
       session.applicationId
         ? findApplicationContext(db, user.id, session.applicationId, Date.now())
+        : null,
+      session.documentId
+        ? findDocumentContent(db, user.id, session.documentId)
         : null,
       listStoriesForSummary(db, user.id),
     ]);
@@ -481,6 +504,9 @@ export async function requestSimulationSummary(
         level: session.level,
         language: session.language,
         application,
+        resume: doc?.content ?? null,
+        targetRole: session.targetRole,
+        focusTopics: session.focusTopics,
         turns: session.turns,
         stories,
       }),
@@ -683,5 +709,69 @@ export async function transcribeRecording(
     };
 
     return { ok: false, message: refused[code] ?? message };
+  }
+}
+
+export type SynthesizeTurnOutcome =
+  | { status: "ready"; audioBase64: string; mediaType: string }
+  | { status: "fallback_browser" };
+
+// Turns a saved interviewer turn into spoken audio via the user's OpenAI or
+// Google key. Always falls back gracefully to browser speechSynthesis on any
+// configuration or provider error so the interview keeps flowing.
+export async function synthesizeInterviewerTurn(
+  sessionId: unknown,
+  turnId: unknown,
+): Promise<ActionResult<SynthesizeTurnOutcome>> {
+  const user = await requireUser();
+  const parsed = z
+    .object({ sessionId: sessionIdSchema, turnId: z.uuid() })
+    .safeParse({ sessionId, turnId });
+
+  if (!parsed.success) {
+    return { ok: true, data: { status: "fallback_browser" } };
+  }
+
+  const turn = await findInterviewerTurn(
+    db,
+    user.id,
+    parsed.data.sessionId,
+    parsed.data.turnId,
+  );
+
+  if (!turn || !turn.content.trim()) {
+    return { ok: true, data: { status: "fallback_browser" } };
+  }
+
+  let provider: AiProvider | undefined;
+
+  try {
+    const resolved = await getSpeechModelForUser(db, user.id);
+
+    if (!resolved) {
+      return { ok: true, data: { status: "fallback_browser" } };
+    }
+
+    provider = resolved.provider;
+
+    const result = await generateSpeech({
+      model: resolved.model,
+      text: turn.content,
+      voice: SPEECH_VOICES[resolved.provider],
+      maxRetries: 0,
+      abortSignal: AbortSignal.timeout(20_000),
+    });
+
+    return {
+      ok: true,
+      data: {
+        status: "ready",
+        audioBase64: result.audio.base64,
+        mediaType: result.audio.mediaType,
+      },
+    };
+  } catch (error) {
+    reportAiError(error, { where: "speech", provider });
+    return { ok: true, data: { status: "fallback_browser" } };
   }
 }
