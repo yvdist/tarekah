@@ -31,6 +31,7 @@ import {
   findOwnedApplicationId,
 } from "@/features/questions/data";
 import type { ApplicationContext } from "./prompts/blocks";
+import { REALTIME_INTERVIEWER_PROMPT_VERSION } from "./prompts/realtime-interviewer";
 import { normalizeQuestionText } from "./same-question";
 import type {
   NormalizedSimulationSummary,
@@ -668,6 +669,126 @@ export async function appendInterviewerTurn(
     }
 
     return turn;
+  });
+}
+
+export type RealtimeTurnSyncItem = {
+  position: number;
+  role: "interviewer" | "candidate";
+  content: string;
+  scratchpad?: string | null;
+};
+
+export type SyncedTurn = {
+  id: string;
+  position: number;
+  role: "interviewer" | "candidate";
+  content: string;
+  scratchpad: string | null;
+};
+
+// Idempotently appends live realtime voice turns into practice_turns so
+// Transcript and Summary work identically to turn-based sessions.
+export async function syncRealtimeTurns(
+  db: Database,
+  userId: string,
+  sessionId: string,
+  input: {
+    turns: ReadonlyArray<RealtimeTurnSyncItem>;
+    provider?: "google" | "openai";
+    modelId?: string;
+  },
+  now: number,
+): Promise<
+  | { status: "not_found" }
+  | { status: "closed" }
+  | { status: "saved"; inserted: SyncedTurn[]; totalTurns: number }
+> {
+  return db.transaction(async (tx) => {
+    const session = await findSimulation(tx, userId, sessionId, { lock: true });
+
+    if (!session) {
+      return { status: "not_found" };
+    }
+
+    if (
+      session.status !== "in_progress" ||
+      isStale(session.lastActivityAt, now)
+    ) {
+      return { status: "closed" };
+    }
+
+    const sorted = [...input.turns].sort((a, b) => a.position - b.position);
+    const seen = new Set<number>();
+    let nextPos = session.turns.length;
+    const toInsert: RealtimeTurnSyncItem[] = [];
+
+    for (const item of sorted) {
+      if (seen.has(item.position)) {
+        continue;
+      }
+      seen.add(item.position);
+
+      if (item.position < session.turns.length) {
+        continue;
+      }
+
+      if (item.position === nextPos) {
+        toInsert.push(item);
+        nextPos += 1;
+      }
+    }
+
+    if (toInsert.length === 0) {
+      return {
+        status: "saved",
+        inserted: [],
+        totalTurns: session.turns.length,
+      };
+    }
+
+    const origin: TurnOrigin = {
+      promptVersion: REALTIME_INTERVIEWER_PROMPT_VERSION,
+      provider: input.provider ?? "google",
+      model: input.modelId ?? "realtime",
+    };
+
+    const inserted = await tx
+      .insert(practiceTurns)
+      .values(
+        toInsert.map((item) => ({
+          userId,
+          sessionId,
+          position: item.position,
+          role: item.role,
+          content: item.content,
+          scratchpad:
+            item.role === "candidate" ? (item.scratchpad ?? null) : null,
+          feedback: item.role === "interviewer" ? origin : null,
+        })),
+      )
+      .onConflictDoNothing({
+        target: [practiceTurns.sessionId, practiceTurns.position],
+      })
+      .returning({
+        id: practiceTurns.id,
+        position: practiceTurns.position,
+        role: practiceTurns.role,
+        content: practiceTurns.content,
+        scratchpad: practiceTurns.scratchpad,
+      });
+
+    return {
+      status: "saved",
+      inserted: inserted.map((row) => ({
+        id: row.id,
+        position: row.position,
+        role: row.role === "interviewer" ? "interviewer" : "candidate",
+        content: row.content,
+        scratchpad: row.scratchpad,
+      })),
+      totalTurns: session.turns.length + inserted.length,
+    };
   });
 }
 

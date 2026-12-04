@@ -46,7 +46,7 @@ export type InterviewerContext = {
   };
 };
 
-const INTERVIEW_TYPES: Record<PracticeInterviewType, string> = {
+export const INTERVIEW_TYPES: Record<PracticeInterviewType, string> = {
   hr_screening:
     "an HR screening: motivation, background, why this role and this company, expectations, and how the candidate works with others",
   behavioral:
@@ -67,7 +67,7 @@ const INTERVIEW_TYPES: Record<PracticeInterviewType, string> = {
     "an interview about building products with AI: integrating LLMs, prompt design, evaluation, basic retrieval-augmented generation, cost and failure modes",
 };
 
-const LEVELS: Record<PracticeLevel, string> = {
+export const LEVELS: Record<PracticeLevel, string> = {
   entry:
     "entry-level / fresh graduate. Focus on core fundamentals, learning mindset, coursework or internships, and how they approach unfamiliar problems",
   junior:
@@ -79,7 +79,7 @@ const LEVELS: Record<PracticeLevel, string> = {
     "lead or staff level. Probe cross-team alignment, architectural strategy, mentoring, organizational trade-offs and long-term impact",
 };
 
-const TONES: Record<PracticeTone, string> = {
+export const TONES: Record<PracticeTone, string> = {
   friendly: "warm and unhurried, putting the candidate at ease",
   neutral: "professional and even, neither warm nor cold",
   challenging:

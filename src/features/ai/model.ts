@@ -6,11 +6,18 @@ import { createGroq } from "@ai-sdk/groq";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel, SpeechModel, TranscriptionModel } from "ai";
-import type { AiProvider } from "@/db/schema/enum-values";
+import type { AiProvider, PracticeLanguage } from "@/db/schema/enum-values";
 import type { Database } from "@/features/questions/data";
 import { env, siteUrl } from "@/lib/env";
 import { decryptKey, parseEncryptionSecret } from "./crypto";
 import { findAiSummary, findEncryptedCredential } from "./data";
+import {
+  pickRealtimeProvider,
+  REALTIME_AUDIO_RATES,
+  REALTIME_MODELS,
+  REALTIME_VOICES,
+  type RealtimeProvider,
+} from "./realtime";
 import {
   pickSpeechProvider,
   SPEECH_MODELS,
@@ -194,5 +201,93 @@ export async function getSpeechModelForUser(
     provider,
     modelId,
     model: SPEECH_FACTORIES[provider](credential.apiKey, modelId),
+  };
+}
+
+export type MintedRealtimeToken = {
+  provider: RealtimeProvider;
+  modelId: string;
+  token: string;
+  url: string;
+  expiresAt: number | null;
+  voice: string;
+  inputSampleRate: number;
+  outputSampleRate: number;
+  fake?: boolean;
+};
+
+// Mints a short-lived ephemeral client secret for browser WebSocket realtime
+// audio so the user's decrypted API key never leaves the server.
+export async function createRealtimeSessionToken(
+  db: Database,
+  userId: string,
+  options: { instructions: string; language: PracticeLanguage },
+): Promise<MintedRealtimeToken | null> {
+  const { activeProvider, credentials } = await findAiSummary(db, userId);
+  const provider = pickRealtimeProvider(
+    activeProvider,
+    credentials.map((credential) => credential.provider),
+  );
+  const credential = provider && (await openCredential(db, userId, provider));
+
+  if (!provider || !credential) {
+    return null;
+  }
+
+  const modelId = REALTIME_MODELS[provider];
+  const voice = REALTIME_VOICES[provider];
+  const rates = REALTIME_AUDIO_RATES[provider];
+
+  if (env.AI_FAKE_PROVIDER) {
+    return {
+      provider,
+      modelId,
+      token: "fake-realtime-token",
+      url: "wss://fake.invalid/realtime",
+      expiresAt: Math.floor(Date.now() / 1000) + 120,
+      voice,
+      inputSampleRate: rates.input,
+      outputSampleRate: rates.output,
+      fake: true,
+    };
+  }
+
+  const sessionConfig = {
+    instructions: options.instructions,
+    voice,
+    outputModalities: ["audio"] as Array<"text" | "audio">,
+    inputAudioFormat: { type: "audio/pcm", rate: rates.input },
+    outputAudioFormat: { type: "audio/pcm", rate: rates.output },
+    inputAudioTranscription: { language: options.language },
+    outputAudioTranscription: {},
+    turnDetection: { type: "server-vad" as const, silenceDurationMs: 700 },
+  };
+
+  const secret =
+    provider === "google"
+      ? await createGoogle({
+          apiKey: credential.apiKey,
+        }).experimental_realtime.getToken({
+          model: modelId,
+          expiresAfterSeconds: 120,
+          sessionConfig,
+        })
+      : await createOpenAI({
+          apiKey: credential.apiKey,
+        }).experimental_realtime.getToken({
+          model: modelId,
+          expiresAfterSeconds: 120,
+          sessionConfig,
+        });
+
+  return {
+    provider,
+    modelId,
+    token: secret.token,
+    url: secret.url,
+    expiresAt: secret.expiresAt ?? null,
+    voice,
+    inputSampleRate: rates.input,
+    outputSampleRate: rates.output,
   };
 }

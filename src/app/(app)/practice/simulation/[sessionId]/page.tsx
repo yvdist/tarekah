@@ -102,6 +102,7 @@ async function Session({
         session={session}
         transcriptionProvider={ai.transcriptionProvider}
         speechProvider={ai.speechProvider}
+        realtimeProvider={ai.realtimeProvider}
         summaryReady={summaryReady}
       />
     </>

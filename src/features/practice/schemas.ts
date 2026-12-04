@@ -269,3 +269,27 @@ export const summaryIndexesSchema = z
   .array(summaryIndexSchema)
   .min(1, "Pilih setidaknya satu pertanyaan")
   .max(100);
+
+export const realtimeTurnInputSchema = z.object({
+  position: z.int().min(0).max(200),
+  role: z.enum(["interviewer", "candidate"]),
+  content: z
+    .string()
+    .trim()
+    .min(1, "Isi percakapan tidak boleh kosong")
+    .max(ANSWER_MAX_LENGTH),
+  scratchpad: z
+    .string()
+    .trim()
+    .max(SCRATCHPAD_MAX_LENGTH)
+    .optional()
+    .nullable()
+    .transform((value) => (value && value.length > 0 ? value : null)),
+});
+
+export const syncRealtimeTurnsSchema = z.object({
+  sessionId: sessionIdSchema,
+  turns: z.array(realtimeTurnInputSchema).min(1).max(60),
+  provider: z.enum(["google", "openai"]).optional(),
+  modelId: z.string().trim().min(1).max(120).optional(),
+});

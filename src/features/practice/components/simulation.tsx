@@ -26,11 +26,16 @@ import {
 } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import type { PracticeSessionStatus } from "@/db/schema/enum-values";
+import type { RealtimeProvider } from "@/features/ai/realtime";
 import type { SpeechProvider } from "@/features/ai/speech";
 import type { TranscriptionProvider } from "@/features/ai/transcription";
 import { useAudioLevel } from "@/hooks/use-audio-level";
 import { useLocalCamera } from "@/hooks/use-local-camera";
 import { readLocalFlag, useLocalFlag } from "@/hooks/use-local-flag";
+import {
+  type CompletedRealtimeTurn,
+  useRealtimeInterviewer,
+} from "@/hooks/use-realtime-interviewer";
 import { useSpeechSynthesis } from "@/hooks/use-speech-synthesis";
 import { describedBy } from "@/lib/form-errors";
 import {
@@ -38,7 +43,9 @@ import {
   findStoredSummary,
   requestSimulationSummary,
   sendSimulationTurn,
+  startRealtimeVoiceAction,
   streamInterviewerReply,
+  syncRealtimeTurnsAction,
   synthesizeInterviewerTurn,
   type SummaryOutcome,
 } from "../actions";
@@ -98,6 +105,7 @@ export function Simulation({
   session,
   transcriptionProvider,
   speechProvider = null,
+  realtimeProvider = null,
   summaryReady = false,
 }: {
   session: SimulationDetail;
@@ -105,6 +113,8 @@ export function Simulation({
   transcriptionProvider: TranscriptionProvider | null;
   // Whose key synthesizes natural interviewer audio when available.
   speechProvider?: SpeechProvider | null;
+  // Whose key enables full-duplex live voice-to-voice simulation.
+  realtimeProvider?: RealtimeProvider | null;
   // The history says the session has its summary, which this page could not
   // read yet. Nothing is generated on the server while the page renders; this
   // asks for it instead, and the server returns the stored one when it is
@@ -159,6 +169,80 @@ export function Simulation({
   const latestInterviewerTurn = [...turns]
     .reverse()
     .find((turn) => turn.role === "interviewer");
+
+  const activeRealtimeMetaRef = useRef<{
+    provider: RealtimeProvider;
+    modelId: string;
+  } | null>(null);
+  const nextPositionRef = useRef(turns.length);
+  const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    if (turns.length > nextPositionRef.current) {
+      nextPositionRef.current = turns.length;
+    }
+  }, [turns.length]);
+
+  const handleRealtimeTurn = useCallback(
+    (turn: CompletedRealtimeTurn) => {
+      const position = nextPositionRef.current;
+      nextPositionRef.current = position + 1;
+
+      setLearned((current) => [
+        ...current,
+        {
+          id: `realtime-${position}`,
+          position,
+          role: turn.role,
+          content: turn.content,
+          scratchpad: turn.scratchpad ?? null,
+        },
+      ]);
+
+      const meta = activeRealtimeMetaRef.current;
+      syncQueueRef.current = syncQueueRef.current
+        .then(async () => {
+          const result = await syncRealtimeTurnsAction({
+            sessionId: session.id,
+            provider: meta?.provider,
+            modelId: meta?.modelId,
+            turns: [
+              {
+                position,
+                role: turn.role,
+                content: turn.content,
+                scratchpad: turn.scratchpad ?? null,
+              },
+            ],
+          });
+          if (result.ok && result.data.inserted.length > 0) {
+            const saved = result.data.inserted[0];
+            setLearned((current) =>
+              current.map((item) =>
+                item.position === saved.position
+                  ? {
+                      id: saved.id,
+                      position: saved.position,
+                      role: saved.role,
+                      content: saved.content,
+                      scratchpad: saved.scratchpad,
+                    }
+                  : item,
+              ),
+            );
+          }
+        })
+        .catch(() => {});
+    },
+    [session.id],
+  );
+
+  const realtime = useRealtimeInterviewer({
+    onTurnCompleted: handleRealtimeTurn,
+    onFallback: (reason) => {
+      toast.error(reason);
+    },
+  });
 
   const stopInterviewerVoice = useCallback(() => {
     synthesis.cancel();
@@ -457,10 +541,49 @@ export function Simulation({
     };
   }, [canAutoSend, form, scratchpad, send]);
 
+  async function handleStartRealtime() {
+    stopInterviewerVoice();
+
+    try {
+      const result = await startRealtimeVoiceAction(session.id);
+
+      if (!result.ok) {
+        toast.error(result.message);
+        return;
+      }
+
+      if (result.data.status === "not_configured") {
+        toast.error(
+          "Mode suara langsung membutuhkan key Google Gemini atau OpenAI aktif di Pengaturan.",
+        );
+        return;
+      }
+
+      activeRealtimeMetaRef.current = {
+        provider: result.data.bootstrap.provider,
+        modelId: result.data.bootstrap.modelId,
+      };
+      await realtime.connect(result.data.bootstrap);
+    } catch {
+      toast.error("Gagal memulai mode suara langsung. Coba lagi.");
+    }
+  }
+
+  async function handleStopRealtime() {
+    realtime.disconnect();
+    await syncQueueRef.current;
+    router.refresh();
+  }
+
   async function end() {
     setSending(true);
 
     try {
+      if (realtime.status === "connected" || realtime.status === "connecting") {
+        realtime.disconnect();
+      }
+      await syncQueueRef.current;
+
       const ended = await endSimulationSession(session.id);
 
       if (!ended.ok) {
@@ -531,14 +654,19 @@ export function Simulation({
     );
   }
 
+  const realtimeLive =
+    realtime.status === "connected" || realtime.status === "connecting";
+
   const answerPanel = (
     <Panel
       title={
         stale
           ? "Sesi ditutup"
-          : step.actor === "candidate"
-            ? "Giliranmu"
-            : "Interviewer"
+          : realtimeLive
+            ? "Suara langsung"
+            : step.actor === "candidate"
+              ? "Giliranmu"
+              : "Interviewer"
       }
     >
       {stale ? (
@@ -588,6 +716,25 @@ export function Simulation({
         <p className="text-sm text-muted-foreground">
           Interviewer sedang menjawab…
         </p>
+      ) : realtimeLive ? (
+        <div className="flex flex-col items-start gap-3 text-sm">
+          <p className="text-muted-foreground">
+            {realtime.status === "connecting"
+              ? "Menyiapkan koneksi suara langsung…"
+              : "Bicara langsung seperti interview sungguhan. Jawabanmu otomatis tersimpan ke transkrip."}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => setConfirmEnd(true)}
+            >
+              Akhiri sesi
+            </Button>
+          </div>
+        </div>
       ) : step.actor === "interviewer" ? (
         <div className="flex flex-col items-start gap-3 text-sm">
           <p className="text-muted-foreground">
@@ -736,11 +883,13 @@ export function Simulation({
         timedMode={session.timedMode}
         startedAt={session.startedAt}
         interviewerQuestion={
-          streaming
-            ? reply.text || "…"
-            : (latestInterviewerTurn?.content ?? null)
+          realtimeLive && realtime.liveInterviewerText.trim()
+            ? realtime.liveInterviewerText
+            : streaming
+              ? reply.text || "…"
+              : (latestInterviewerTurn?.content ?? null)
         }
-        isInterviewerSpeaking={neuralSpeaking}
+        isInterviewerSpeaking={neuralSpeaking || realtime.aiSpeaking}
         isStreaming={streaming}
         voiceAvailable={Boolean(speechProvider) || synthesis.available}
         readAloud={readAloud}
@@ -758,13 +907,34 @@ export function Simulation({
         cameraError={camera.error}
         cameraStream={camera.stream}
         onToggleCamera={camera.toggle}
-        audioLevel={audioLevel}
+        audioLevel={
+          realtime.status === "connected" ? realtime.audioLevel : audioLevel
+        }
         listening={listening}
         conversationPanel={conversation}
         answerPanel={answerPanel}
         scratchpad={scratchpad}
         onScratchpadChange={setScratchpad}
-        scratchpadDisabled={busy || step.actor !== "candidate"}
+        scratchpadDisabled={
+          busy || (!realtimeLive && step.actor !== "candidate")
+        }
+        realtimeProvider={realtimeProvider}
+        realtimeStatus={realtime.status}
+        realtimeError={realtime.error}
+        realtimeMuted={realtime.muted}
+        realtimeAiSpeaking={realtime.aiSpeaking}
+        realtimeUserSpeaking={realtime.userSpeaking}
+        realtimeCandidateCaption={realtime.liveCandidateText}
+        onStartRealtime={handleStartRealtime}
+        onStopRealtime={handleStopRealtime}
+        onToggleRealtimeMute={realtime.toggleMute}
+        onInterruptRealtime={realtime.interrupt}
+        onSendScratchpadToRealtime={() => {
+          if (scratchpad.trim()) {
+            realtime.sendScratchpad(scratchpad);
+            toast.success("Scratchpad dikirim ke interviewer.");
+          }
+        }}
       />
 
       <AlertDialog open={confirmEnd} onOpenChange={setConfirmEnd}>
