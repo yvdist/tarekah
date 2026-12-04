@@ -7,6 +7,7 @@ import { Panel } from "@/components/panel";
 import { DetailSkeleton, TextSkeleton } from "@/components/skeletons";
 import { buttonVariants } from "@/components/ui/button";
 import type { ApplicationStatus } from "@/db/schema/enum-values";
+import { CvMatchPanel } from "@/features/applications/components/cv-match-panel";
 import { DeleteApplicationButton } from "@/features/applications/components/delete-application-dialog";
 import { FollowUpActions } from "@/features/applications/components/follow-up-actions";
 import { FollowUpBadge } from "@/features/applications/components/follow-up-badge";
@@ -32,6 +33,8 @@ import { getPracticeOffer } from "@/features/practice/queries";
 import { getUserTimeZone } from "@/features/settings/queries";
 
 export const metadata: Metadata = { title: "Detail lamaran" };
+
+export const maxDuration = 60;
 
 export default function ApplicationPage({
   params,
@@ -183,6 +186,16 @@ async function ApplicationDetails({
 
           <Panel title="Deskripsi pekerjaan">
             <JobDescription text={application.jobDescription} />
+          </Panel>
+
+          <Panel title="Kecocokan CV & lowongan">
+            <CvMatchPanel
+              applicationId={application.id}
+              hasJobDescription={Boolean(application.jobDescription?.trim())}
+              cvDocumentId={application.cvDocumentId}
+              cvHasContent={Boolean(application.cvDocument?.hasContent)}
+              initialAnalysis={application.parsedCvAnalysis}
+            />
           </Panel>
 
           <Panel
