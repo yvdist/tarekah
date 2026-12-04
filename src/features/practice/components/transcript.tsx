@@ -5,6 +5,7 @@ export type TranscriptTurn = {
   position: number;
   role: Exclude<PracticeTurnRole, "system_event">;
   content: string;
+  scratchpad?: string | null;
 };
 
 const SPEAKERS: Record<TranscriptTurn["role"], string> = {
@@ -27,7 +28,9 @@ export function Transcript({
     <ol aria-label="Percakapan" className="flex flex-col gap-5">
       {turns.map((turn) => (
         <li key={turn.position}>
-          <Said role={turn.role}>{turn.content}</Said>
+          <Said role={turn.role} scratchpad={turn.scratchpad}>
+            {turn.content}
+          </Said>
         </li>
       ))}
       {streaming === undefined ? null : (
@@ -42,22 +45,34 @@ export function Transcript({
 
 function Said({
   role,
+  scratchpad,
   children,
 }: {
   role: TranscriptTurn["role"];
+  scratchpad?: string | null;
   children: string;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs text-muted-foreground">{SPEAKERS[role]}</span>
-      <p
+      <div
         className={cn(
-          "text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap",
+          "flex flex-col gap-2 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap",
           role === "candidate" && "rounded-md bg-muted px-4 py-3",
         )}
       >
-        {children}
-      </p>
+        <p>{children}</p>
+        {role === "candidate" && scratchpad?.trim() ? (
+          <details className="border-t pt-2 text-xs">
+            <summary className="cursor-pointer font-medium text-muted-foreground select-none">
+              Catatan / kode scratchpad
+            </summary>
+            <pre className="mt-2 overflow-x-auto rounded bg-background p-2.5 font-mono text-xs whitespace-pre-wrap">
+              {scratchpad}
+            </pre>
+          </details>
+        ) : null}
+      </div>
     </div>
   );
 }

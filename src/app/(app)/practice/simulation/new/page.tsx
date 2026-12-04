@@ -44,10 +44,12 @@ function first(value: string | string[] | undefined) {
 async function Setup({
   searchParams,
 }: Pick<PageProps<"/practice/simulation/new">, "searchParams">) {
-  const { application } = await searchParams;
-  const { aiReady, applications, defaults } = await getSimulationSetup(
-    first(application),
-  );
+  const { application, topics, type } = await searchParams;
+  const { aiReady, applications, documents, defaults } =
+    await getSimulationSetup(first(application), {
+      topics: first(topics),
+      type: first(type),
+    });
 
   // A simulation is a conversation with a model: without a key there is
   // nothing to set up yet.
@@ -58,9 +60,10 @@ async function Setup({
   return (
     <SimulationSettingsForm
       // A link from another application starts the form over.
-      key={defaults.applicationId}
+      key={`${defaults.applicationId}-${defaults.focusTopics ?? ""}-${defaults.interviewType}`}
       defaults={defaults}
       applications={applications}
+      documents={documents}
     />
   );
 }

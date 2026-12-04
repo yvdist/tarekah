@@ -27,7 +27,7 @@ export default function SimulationPage({
   searchParams,
 }: PageProps<"/practice/simulation/[sessionId]">) {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <Link
         href="/practice"
         className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
@@ -101,6 +101,7 @@ async function Session({
         key={session.id}
         session={session}
         transcriptionProvider={ai.transcriptionProvider}
+        speechProvider={ai.speechProvider}
         summaryReady={summaryReady}
       />
     </>
