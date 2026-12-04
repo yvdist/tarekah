@@ -27,10 +27,10 @@ export default function SimulationPage({
   searchParams,
 }: PageProps<"/practice/simulation/[sessionId]">) {
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+    <div className="group/sim mx-auto flex w-full max-w-6xl flex-col gap-6 has-[[data-studio-mode]]:max-w-none has-[[data-studio-mode]]:gap-0">
       <Link
         href="/practice"
-        className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        className="flex w-fit items-center gap-1 text-sm text-muted-foreground group-has-[[data-studio-mode]]/sim:hidden hover:text-foreground"
       >
         <ArrowLeft className="size-4" />
         Semua latihan
@@ -74,32 +74,35 @@ async function Session({
 
   return (
     <>
-      <PageHeader
-        title="Simulasi interview"
-        description={
-          <>
-            {settings.join(" · ")}
-            {session.application ? (
-              <>
-                {" · untuk "}
-                <Link
-                  href={`/applications/${session.application.id}`}
-                  className="underline underline-offset-4 hover:text-foreground"
-                >
-                  {session.application.position} di{" "}
-                  {session.application.companyName}
-                </Link>
-              </>
-            ) : null}
-            {session.status === "in_progress"
-              ? null
-              : ` · ${SESSION_STATUS_LABELS[session.status]}`}
-          </>
-        }
-      />
+      <div className="group-has-[[data-studio-mode]]/sim:hidden">
+        <PageHeader
+          title="Simulasi interview"
+          description={
+            <>
+              {settings.join(" · ")}
+              {session.application ? (
+                <>
+                  {" · untuk "}
+                  <Link
+                    href={`/applications/${session.application.id}`}
+                    className="underline underline-offset-4 hover:text-foreground"
+                  >
+                    {session.application.position} di{" "}
+                    {session.application.companyName}
+                  </Link>
+                </>
+              ) : null}
+              {session.status === "in_progress"
+                ? null
+                : ` · ${SESSION_STATUS_LABELS[session.status]}`}
+            </>
+          }
+        />
+      </div>
       <Simulation
         key={session.id}
         session={session}
+        settingsSummary={settings.join(" · ")}
         transcriptionProvider={ai.transcriptionProvider}
         speechProvider={ai.speechProvider}
         realtimeProvider={ai.realtimeProvider}
