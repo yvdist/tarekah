@@ -8,6 +8,7 @@ const input = (
   label: "CV Backend v3",
   url: "",
   notes: "",
+  content: "",
   ...overrides,
 });
 
@@ -26,6 +27,7 @@ describe("documentFormSchema", () => {
       label: "CV Backend v3",
       url: null,
       notes: null,
+      content: null,
     });
   });
 

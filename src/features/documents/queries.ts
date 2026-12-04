@@ -48,6 +48,7 @@ async function listDocumentsByUserId(userId: string) {
       label: documents.label,
       url: documents.url,
       notes: documents.notes,
+      content: documents.content,
       isArchived: documents.isArchived,
       usageCount: count(applications.id),
     })

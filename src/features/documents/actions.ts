@@ -8,7 +8,12 @@ import { documents } from "@/db/schema";
 import { invalidResult, type ActionResult } from "@/lib/action-result";
 import { requireUser } from "@/lib/auth";
 import { isUniqueViolation } from "@/lib/db-errors";
-import { documentFormSchema, documentIdSchema } from "./schemas";
+import { extractPdfText, isPdfHeader } from "./pdf";
+import {
+  documentFormSchema,
+  documentIdSchema,
+  pdfUploadSchema,
+} from "./schemas";
 
 const NOT_FOUND_MESSAGE = "Dokumen tidak ditemukan.";
 
@@ -61,13 +66,13 @@ export async function updateDocument(
 
   // The type is fixed once created: applications reference a version through
   // a column that is specific to its type.
-  const { label, url, notes } = parsed.data;
+  const { label, url, notes, content } = parsed.data;
   let updated;
 
   try {
     updated = await db
       .update(documents)
-      .set({ label, url, notes })
+      .set({ label, url, notes, content })
       .where(
         and(eq(documents.id, parsedId.data), eq(documents.userId, user.id)),
       )
@@ -139,6 +144,51 @@ export async function deleteDocument(id: unknown): Promise<ActionResult> {
   refresh(user.id);
 
   return { ok: true, data: undefined };
+}
+
+// Extracts plain text from an uploaded PDF without storing the binary file.
+export async function parseDocumentPdf(
+  formData: FormData,
+): Promise<ActionResult<{ text: string; truncated: boolean }>> {
+  await requireUser();
+
+  const file = formData.get("file");
+  const parsed = pdfUploadSchema.safeParse(file);
+
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message: parsed.error.issues[0]?.message ?? "File PDF tidak valid.",
+    };
+  }
+
+  const bytes = new Uint8Array(await parsed.data.arrayBuffer());
+
+  if (!isPdfHeader(bytes)) {
+    return {
+      ok: false,
+      message: "File ini bukan PDF yang valid.",
+    };
+  }
+
+  try {
+    const result = await extractPdfText(bytes);
+
+    if (!result.text) {
+      return {
+        ok: false,
+        message:
+          "Tidak ada teks yang terbaca dari PDF ini (kemungkinan hasil scan gambar). Kamu tetap bisa menempelkan teksnya secara manual.",
+      };
+    }
+
+    return { ok: true, data: result };
+  } catch {
+    return {
+      ok: false,
+      message: "PDF gagal dibaca. Coba salin dan tempel teksnya secara manual.",
+    };
+  }
 }
 
 // Application pages show the label and link of the versions they use.
