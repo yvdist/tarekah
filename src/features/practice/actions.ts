@@ -69,6 +69,7 @@ import {
   INTERVIEW_TYPE_CATEGORIES,
 } from "./simulation";
 import { generateSimulationSummary } from "./summary";
+import { importStarterPack, starterPackIdSchema } from "./starter-packs";
 import { audioContainerOf, transcribeAnswer } from "./transcription";
 
 const SESSION_NOT_FOUND_MESSAGE = "Sesi latihan tidak ditemukan.";
@@ -774,4 +775,21 @@ export async function synthesizeInterviewerTurn(
     reportAiError(error, { where: "speech", provider });
     return { ok: true, data: { status: "fallback_browser" } };
   }
+}
+
+export async function importStarterPackAction(
+  packId: unknown,
+): Promise<ActionResult<{ created: number; skipped: number }>> {
+  const user = await requireUser();
+  const parsed = starterPackIdSchema.safeParse(packId);
+
+  if (!parsed.success) {
+    return { ok: false, message: "Paket pertanyaan tidak ditemukan." };
+  }
+
+  const outcome = await importStarterPack(db, user.id, parsed.data);
+
+  updateTag(`questions:${user.id}`);
+
+  return { ok: true, data: outcome };
 }

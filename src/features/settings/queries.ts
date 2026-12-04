@@ -19,6 +19,12 @@ export async function getUserTimeZone() {
   return findTimeZoneByUserId(user.id);
 }
 
+export async function getOnboardingStatus() {
+  const user = await requireUser();
+
+  return findOnboardingByUserId(user.id);
+}
+
 // Unexported: taking a userId argument, it must only be reachable through the
 // session-resolving function above.
 async function findFollowUpSettingsByUserId(
@@ -52,4 +58,20 @@ async function findTimeZoneByUserId(userId: string): Promise<string> {
     .limit(1);
 
   return resolveTimeZone(settings?.timeZone);
+}
+
+async function findOnboardingByUserId(
+  userId: string,
+): Promise<{ dismissed: boolean }> {
+  "use cache";
+  cacheTag(`settings:${userId}`);
+  cacheLife("hours");
+
+  const [settings] = await db
+    .select({ onboardingDismissedAt: userSettings.onboardingDismissedAt })
+    .from(userSettings)
+    .where(eq(userSettings.userId, userId))
+    .limit(1);
+
+  return { dismissed: Boolean(settings?.onboardingDismissedAt) };
 }

@@ -13,6 +13,7 @@ import {
 } from "@/components/skeletons";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { getAiStatus } from "@/features/ai/queries";
 import { FollowUpActions } from "@/features/applications/components/follow-up-actions";
 import { FollowUpBadge } from "@/features/applications/components/follow-up-badge";
 import { StatusBadge } from "@/features/applications/components/status-badge";
@@ -23,6 +24,7 @@ import {
   getBoardItems,
   getFollowUpItems,
 } from "@/features/applications/queries";
+import { OnboardingChecklist } from "@/features/dashboard/components/onboarding-checklist";
 import { RangeFilter } from "@/features/dashboard/components/range-filter";
 import { RateBreakdown } from "@/features/dashboard/components/rate-breakdown";
 import { StepPath } from "@/features/dashboard/components/step-path";
@@ -44,7 +46,13 @@ import {
   getWeeklyApplications,
 } from "@/features/dashboard/queries";
 import { resolveCurrentRange } from "@/features/dashboard/range";
-import { getUserTimeZone } from "@/features/settings/queries";
+import { getDocuments } from "@/features/documents/queries";
+import { getPracticeHistory } from "@/features/practice/queries";
+import { getQuestions } from "@/features/questions/queries";
+import {
+  getOnboardingStatus,
+  getUserTimeZone,
+} from "@/features/settings/queries";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -88,6 +96,9 @@ export default function DashboardPage({ searchParams }: SearchParams) {
           </Link>
         }
       />
+      <Suspense fallback={null}>
+        <OnboardingSection />
+      </Suspense>
       <Suspense fallback={null}>
         <FollowUpBanner />
       </Suspense>
@@ -153,6 +164,63 @@ async function TodaySummary() {
       {active} lamaran aktif
       {waiting > 0 ? ` · ${waiting} menunggu disapa lagi` : null}
     </p>
+  );
+}
+
+async function OnboardingSection() {
+  const [{ dismissed }, ai, documents, board, questionsData, history] =
+    await Promise.all([
+      getOnboardingStatus(),
+      getAiStatus(),
+      getDocuments(),
+      getBoardItems(),
+      getQuestions({}),
+      getPracticeHistory(),
+    ]);
+
+  if (dismissed) {
+    return null;
+  }
+
+  const hasCvWithText = documents.some(
+    (doc) => doc.type === "cv" && Boolean(doc.content?.trim()),
+  );
+  const hasPracticeOrQuestions =
+    questionsData.matches.length > 0 || history.length > 0;
+
+  return (
+    <OnboardingChecklist
+      steps={[
+        {
+          id: "ai",
+          label: "Atur API key AI gratis (opsional)",
+          hint: "Gemini, Groq, atau OpenRouter untuk AI Interviewer & ekstrak loker.",
+          href: "/settings#ai",
+          done: ai.ready,
+        },
+        {
+          id: "cv",
+          label: "Ekstrak teks CV pertamamu",
+          hint: "Unggah PDF CV di Dokumen agar AI Interviewer bisa menggali proyekmu.",
+          href: "/documents",
+          done: hasCvWithText,
+        },
+        {
+          id: "application",
+          label: "Catat lamaran pertama",
+          hint: "Tulis manual atau tempel teks lowongan untuk diisi otomatis.",
+          href: "/applications/new",
+          done: board.length > 0,
+        },
+        {
+          id: "practice",
+          label: "Muat paket pertanyaan atau mulai simulasi",
+          hint: "Latih satu pertanyaan atau masuk ke ruang interview langsung.",
+          href: "/practice",
+          done: hasPracticeOrQuestions,
+        },
+      ]}
+    />
   );
 }
 

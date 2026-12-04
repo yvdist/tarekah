@@ -58,6 +58,23 @@ export async function updateTimeZoneSettings(
   return { ok: true, data: undefined };
 }
 
+export async function dismissOnboardingAction(): Promise<ActionResult> {
+  const user = await requireUser();
+  const now = new Date();
+
+  await db
+    .insert(userSettings)
+    .values({ userId: user.id, onboardingDismissedAt: now })
+    .onConflictDoUpdate({
+      target: userSettings.userId,
+      set: { onboardingDismissedAt: now },
+    });
+
+  updateTag(`settings:${user.id}`);
+
+  return { ok: true, data: undefined };
+}
+
 export async function deleteAccountAction(
   input: unknown,
 ): Promise<ActionResult> {
