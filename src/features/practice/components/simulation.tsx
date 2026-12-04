@@ -30,12 +30,14 @@ import type { RealtimeProvider } from "@/features/ai/realtime";
 import type { SpeechProvider } from "@/features/ai/speech";
 import type { TranscriptionProvider } from "@/features/ai/transcription";
 import { useAudioLevel } from "@/hooks/use-audio-level";
+import { useInterviewerAudio } from "@/hooks/use-interviewer-audio";
 import { useLocalCamera } from "@/hooks/use-local-camera";
 import { readLocalFlag, useLocalFlag } from "@/hooks/use-local-flag";
 import {
   type CompletedRealtimeTurn,
   useRealtimeInterviewer,
 } from "@/hooks/use-realtime-interviewer";
+import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useSpeechSynthesis } from "@/hooks/use-speech-synthesis";
 import { describedBy } from "@/lib/form-errors";
 import {
@@ -49,6 +51,7 @@ import {
   synthesizeInterviewerTurn,
   type SummaryOutcome,
 } from "../actions";
+import { deriveInterviewerActivity, pickInterviewerPersona } from "../avatar";
 import { activeSegmentForAnswer } from "../blueprint";
 import type { SummaryView as Summary } from "../data";
 import type { SimulationDetail } from "../queries";
@@ -67,7 +70,12 @@ import {
   mergeTurns,
   nextStep,
 } from "../simulation";
-import { INTERVIEWER_VOICE_KEY, SPEECH_LOCALES } from "../voice";
+import {
+  INTERVIEWER_HIDE_CAPTIONS_KEY,
+  INTERVIEWER_ORB_MODE_KEY,
+  INTERVIEWER_VOICE_KEY,
+  SPEECH_LOCALES,
+} from "../voice";
 import { AiInvite } from "./ai-invite";
 import { InterviewRoom } from "./interview-room";
 import { SpokenDuration } from "./spoken-duration";
@@ -142,16 +150,21 @@ export function Simulation({
   const [scratchpad, setScratchpad] = useState("");
   const [handsFree, setHandsFree] = useState(false);
   const [countdown, setCountdown] = useState(3);
-  const [neuralSpeaking, setNeuralSpeaking] = useState(false);
+  const [micTestActive, setMicTestActive] = useState(false);
   // How long the microphone was on: for the answer being given, and for the
   // one last sent.
   const [spokenSeconds, setSpokenSeconds] = useState(0);
   const [lastSpokenSeconds, setLastSpokenSeconds] = useState(0);
   const [readAloud, setReadAloud] = useLocalFlag(INTERVIEWER_VOICE_KEY);
+  const [orbMode, setOrbMode] = useLocalFlag(INTERVIEWER_ORB_MODE_KEY);
+  const [hideCaptions, setHideCaptions] = useLocalFlag(
+    INTERVIEWER_HIDE_CAPTIONS_KEY,
+  );
+  const reducedMotion = useReducedMotion();
   const synthesis = useSpeechSynthesis(SPEECH_LOCALES[session.language]);
+  const neuralAudio = useInterviewerAudio();
   const camera = useLocalCamera();
-  const audioLevel = useAudioLevel(listening);
-  const neuralAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioLevel = useAudioLevel(listening || micTestActive);
   const answerNext = useRef(false);
   const summaryPanel = useRef<HTMLDivElement>(null);
   const form = useForm<SimulationAnswerInput, unknown, SimulationAnswerValues>({
@@ -246,14 +259,8 @@ export function Simulation({
 
   const stopInterviewerVoice = useCallback(() => {
     synthesis.cancel();
-
-    if (neuralAudioRef.current) {
-      neuralAudioRef.current.pause();
-      neuralAudioRef.current = null;
-    }
-
-    setNeuralSpeaking(false);
-  }, [synthesis]);
+    neuralAudio.stop();
+  }, [neuralAudio, synthesis]);
 
   useEffect(() => () => stopInterviewerVoice(), [stopInterviewerVoice]);
 
@@ -265,7 +272,6 @@ export function Simulation({
 
       if (speechProvider) {
         try {
-          setNeuralSpeaking(true);
           const result = await synthesizeInterviewerTurn(session.id, turn.id);
 
           if (
@@ -273,28 +279,16 @@ export function Simulation({
             result.data.status === "ready" &&
             readLocalFlag(INTERVIEWER_VOICE_KEY)
           ) {
-            const audio = new Audio(
-              `data:${result.data.mediaType};base64,${result.data.audioBase64}`,
+            const played = await neuralAudio.playBase64(
+              result.data.audioBase64,
+              result.data.mediaType,
             );
-            neuralAudioRef.current = audio;
-            audio.onended = () => {
-              neuralAudioRef.current = null;
-              setNeuralSpeaking(false);
-            };
-            audio.onerror = () => {
-              neuralAudioRef.current = null;
-              setNeuralSpeaking(false);
-              synthesis.speak(turn.content);
-            };
-            await audio.play();
-            return;
+            if (played) {
+              return;
+            }
           }
         } catch {
           // Fall back to browser speechSynthesis cleanly.
-        } finally {
-          if (!neuralAudioRef.current) {
-            setNeuralSpeaking(false);
-          }
         }
       }
 
@@ -302,7 +296,7 @@ export function Simulation({
         synthesis.speak(turn.content);
       }
     },
-    [session.id, speechProvider, synthesis],
+    [neuralAudio, session.id, speechProvider, synthesis],
   );
   // What is stored, here or a moment ago from here. A session left alone for
   // too long still reads "in progress" in the database: nothing more can be
@@ -376,6 +370,7 @@ export function Simulation({
 
   // Not in a transition: the text has to paint as it arrives.
   async function requestReply() {
+    setMicTestActive(false);
     setReply({ kind: "streaming", text: "" });
 
     try {
@@ -542,6 +537,7 @@ export function Simulation({
   }, [canAutoSend, form, scratchpad, send]);
 
   async function handleStartRealtime() {
+    setMicTestActive(false);
     stopInterviewerVoice();
 
     try {
@@ -656,6 +652,31 @@ export function Simulation({
 
   const realtimeLive =
     realtime.status === "connected" || realtime.status === "connecting";
+  const isAiSpeaking =
+    realtime.aiSpeaking || neuralAudio.speaking || synthesis.speaking;
+  const activeSpeechLevel = realtimeLive
+    ? realtime.aiAudioLevel
+    : neuralAudio.speaking
+      ? neuralAudio.level
+      : synthesis.level;
+  const activeViseme = realtimeLive
+    ? realtime.aiViseme
+    : neuralAudio.speaking
+      ? neuralAudio.viseme
+      : synthesis.viseme;
+  const activeCandidateLevel = realtimeLive
+    ? realtime.audioLevel
+    : listening || micTestActive
+      ? audioLevel
+      : 0;
+  const persona = pickInterviewerPersona(session.interviewType);
+  const activity = deriveInterviewerActivity({
+    isStreaming: streaming,
+    isInterviewerSpeaking: isAiSpeaking,
+    isCandidateSpeaking: realtimeLive
+      ? realtime.userSpeaking || realtime.audioLevel > 0.12
+      : listening || micTestActive,
+  });
 
   const answerPanel = (
     <Panel
@@ -889,7 +910,7 @@ export function Simulation({
               ? reply.text || "…"
               : (latestInterviewerTurn?.content ?? null)
         }
-        isInterviewerSpeaking={neuralSpeaking || realtime.aiSpeaking}
+        isInterviewerSpeaking={isAiSpeaking}
         isStreaming={streaming}
         voiceAvailable={Boolean(speechProvider) || synthesis.available}
         readAloud={readAloud}
@@ -907,9 +928,7 @@ export function Simulation({
         cameraError={camera.error}
         cameraStream={camera.stream}
         onToggleCamera={camera.toggle}
-        audioLevel={
-          realtime.status === "connected" ? realtime.audioLevel : audioLevel
-        }
+        audioLevel={activeCandidateLevel}
         listening={listening}
         conversationPanel={conversation}
         answerPanel={answerPanel}
@@ -935,6 +954,19 @@ export function Simulation({
             toast.success("Scratchpad dikirim ke interviewer.");
           }
         }}
+        persona={persona}
+        activity={activity}
+        visualMode={orbMode ? "orb" : "character"}
+        onToggleVisualMode={() => setOrbMode(!orbMode)}
+        viseme={activeViseme}
+        speechLevel={activeSpeechLevel}
+        candidateLevel={activeCandidateLevel}
+        hideCaptions={hideCaptions}
+        onToggleHideCaptions={() => setHideCaptions(!hideCaptions)}
+        preStart={turnCount === 0 && !realtimeLive}
+        micTestActive={micTestActive}
+        onToggleMicTest={() => setMicTestActive((current) => !current)}
+        reducedMotion={reducedMotion}
       />
 
       <AlertDialog open={confirmEnd} onOpenChange={setConfirmEnd}>
