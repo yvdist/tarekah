@@ -4,15 +4,23 @@ import type { ResolvedModel } from "@/features/ai/model";
 import { AI_PROVIDER_OPTIONS } from "@/features/ai/provider-options";
 import type { Database } from "@/features/questions/data";
 import {
+  activeSegmentForAnswer,
+  generateInterviewBlueprint,
+} from "./blueprint";
+import {
   appendInterviewerTurn,
   findApplicationContext,
+  findDocumentContent,
   findSimulation,
+  saveSimulationBlueprint,
 } from "./data";
+import { BLUEPRINT_PROMPT_VERSION } from "./prompts/blueprint";
 import {
   buildInterviewerPrompt,
   INTERVIEWER_PROMPT_VERSION,
 } from "./prompts/interviewer";
-import { isStale, nextStep } from "./simulation";
+import { storedBlueprintSchema } from "./schemas";
+import { countAnswers, isStale, nextStep } from "./simulation";
 
 // Shorter than the page's maxDuration. A reply is a few sentences, so a
 // provider that has not started within the first limit is not going to.
@@ -79,6 +87,20 @@ export async function prepareInterviewerTurn(
     return { status: "idle" };
   }
 
+  const parsedBlueprint = storedBlueprintSchema.safeParse(session.blueprint);
+  const blueprint = parsedBlueprint.success
+    ? parsedBlueprint.data.result
+    : null;
+  const active = activeSegmentForAnswer(blueprint, countAnswers(session.turns));
+  const [application, doc] = await Promise.all([
+    session.applicationId
+      ? findApplicationContext(db, userId, session.applicationId, now)
+      : null,
+    session.documentId
+      ? findDocumentContent(db, userId, session.documentId)
+      : null,
+  ]);
+
   return {
     status: "ready",
     turn: {
@@ -90,14 +112,82 @@ export async function prepareInterviewerTurn(
         level: session.level,
         tone: session.tone,
         language: session.language,
-        application: session.applicationId
-          ? await findApplicationContext(db, userId, session.applicationId, now)
+        application,
+        resume: doc?.content ?? null,
+        targetRole: session.targetRole,
+        focusTopics: session.focusTopics,
+        activeSegment: active
+          ? {
+              index: active.index,
+              total: active.total,
+              title: active.segment.title,
+              objective: active.segment.objective,
+              resumeProbes: active.segment.resumeProbes,
+            }
           : null,
         turns: session.turns,
         step,
       }),
     },
   };
+}
+
+// Best-effort blueprint creation on the opening turn. Never blocks the interview
+// if the provider fails or times out.
+export async function ensureSessionBlueprint(
+  db: Database,
+  userId: string,
+  sessionId: string,
+  resolved: ResolvedModel,
+  now: number,
+): Promise<void> {
+  const session = await findSimulation(db, userId, sessionId);
+
+  if (
+    !session ||
+    session.status !== "in_progress" ||
+    session.turns.length > 0 ||
+    session.blueprint !== null
+  ) {
+    return;
+  }
+
+  try {
+    const [application, doc] = await Promise.all([
+      session.applicationId
+        ? findApplicationContext(db, userId, session.applicationId, now)
+        : null,
+      session.documentId
+        ? findDocumentContent(db, userId, session.documentId)
+        : null,
+    ]);
+
+    const result = await generateInterviewBlueprint({
+      model: resolved.model,
+      interviewType: session.interviewType,
+      level: session.level,
+      language: session.language,
+      maxTurns: session.maxTurns,
+      targetRole: session.targetRole,
+      focusTopics: session.focusTopics,
+      application,
+      resume: doc?.content ?? null,
+    });
+
+    if (result.segments.length > 0) {
+      await saveSimulationBlueprint(db, userId, sessionId, {
+        promptVersion: BLUEPRINT_PROMPT_VERSION,
+        provider: resolved.provider,
+        model: resolved.modelId,
+        result,
+      });
+    }
+  } catch (error) {
+    reportAiError(error, {
+      where: "simulation_blueprint",
+      provider: resolved.provider,
+    });
+  }
 }
 
 const aborted = () =>

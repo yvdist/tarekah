@@ -8,6 +8,8 @@ import { getDocumentOptions } from "@/features/documents/queries";
 
 export const metadata: Metadata = { title: "Tambah lamaran" };
 
+export const maxDuration = 30;
+
 export default function NewApplicationPage() {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">

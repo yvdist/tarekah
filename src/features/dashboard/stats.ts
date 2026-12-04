@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type * as schema from "@/db/schema";
+import { DEFAULT_TIME_ZONE, resolveTimeZone } from "@/lib/timezone";
 import {
   applications,
   applicationStatusEvents,
@@ -271,8 +272,10 @@ export async function queryPracticeSteps(
   userId: string,
   from: string | null,
   to: string | null,
+  timeZone: string = DEFAULT_TIME_ZONE,
 ) {
-  const endedOn = sql`(${practiceSessions.endedAt} at time zone 'Asia/Jakarta')::date`;
+  const safeTz = resolveTimeZone(timeZone);
+  const endedOn = sql`(${practiceSessions.endedAt} at time zone ${safeTz})::date`;
   const [row] = await db
     .select({
       simulations: countWhere(eq(practiceSessions.mode, "simulation")),

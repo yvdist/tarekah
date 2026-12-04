@@ -291,7 +291,9 @@ describe("suggestSettings", () => {
 
     expect(level("Senior Backend Engineer")).toBe("senior");
     expect(level("Sr. Engineer")).toBe("senior");
-    expect(level("Tech Lead")).toBe("senior");
+    expect(level("Tech Lead")).toBe("lead_staff");
+    expect(level("Junior Engineer")).toBe("junior");
+    expect(level("Fresh Graduate Engineer")).toBe("entry");
     expect(level("Leadership Coach")).toBe("mid");
   });
 

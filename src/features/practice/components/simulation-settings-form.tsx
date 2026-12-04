@@ -1,12 +1,14 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useTransition } from "react";
 import { Controller, type FieldPath, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { OptionSelect } from "@/components/option-select";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Field,
   FieldDescription,
@@ -14,6 +16,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { describedBy, setFieldErrors } from "@/lib/form-errors";
 import { startSimulation } from "../actions";
 import {
@@ -29,13 +32,22 @@ import {
   simulationSettingsSchema,
 } from "../schemas";
 
-// The select needs a non-empty value for "no application".
+// The select needs a non-empty value for "no application" / "no document".
 const NO_APPLICATION = "none";
+const NO_DOCUMENT = "none";
 
 type Name = FieldPath<SimulationSettingsInput>;
 
 const FIELDS: ReadonlyArray<{
-  name: Exclude<Name, "applicationId">;
+  name: Exclude<
+    Name,
+    | "applicationId"
+    | "documentId"
+    | "targetRole"
+    | "focusTopics"
+    | "timedMode"
+    | "showReadinessSignal"
+  >;
   label: string;
   hint?: string;
   options: ReadonlyArray<{ value: string; label: string }>;
@@ -62,9 +74,11 @@ const FIELDS: ReadonlyArray<{
 export function SimulationSettingsForm({
   defaults,
   applications,
+  documents,
 }: {
   defaults: SimulationSettingsInput;
   applications: ReadonlyArray<{ id: string; label: string }>;
+  documents: ReadonlyArray<{ id: string; label: string; hasContent: boolean }>;
 }) {
   const id = useId();
   const router = useRouter();
@@ -78,6 +92,13 @@ export function SimulationSettingsForm({
     { value: NO_APPLICATION, label: "Tanpa lamaran" },
     ...applications.map(({ id: value, label }) => ({ value, label })),
   ];
+  const documentOptions = [
+    { value: NO_DOCUMENT, label: "Tanpa CV" },
+    ...documents.map(({ id: value, label, hasContent }) => ({
+      value,
+      label: hasContent ? `${label} (ada teks)` : `${label} (belum ada teks)`,
+    })),
+  ];
 
   function submit() {
     const input = form.getValues();
@@ -89,6 +110,9 @@ export function SimulationSettingsForm({
         if (!result.ok) {
           setFieldErrors(form.setError, result.fieldErrors, [
             "applicationId",
+            "documentId",
+            "targetRole",
+            "focusTopics",
             ...FIELDS.map(({ name }) => name),
           ]);
           toast.error(result.message);
@@ -137,6 +161,81 @@ export function SimulationSettingsForm({
           />
         </Field>
 
+        <Field data-invalid={!!errors.documentId}>
+          <FieldLabel htmlFor={`${id}-documentId`}>CV untuk digali</FieldLabel>
+          <Controller
+            control={form.control}
+            name="documentId"
+            render={({ field }) => (
+              <OptionSelect
+                id={`${id}-documentId`}
+                aria-describedby={describedBy(
+                  `${id}-documentId-description`,
+                  !!errors.documentId && `${id}-documentId-error`,
+                )}
+                value={
+                  !field.value || field.value === "" ? NO_DOCUMENT : field.value
+                }
+                onValueChange={(value) =>
+                  field.onChange(value === NO_DOCUMENT ? "" : value)
+                }
+                options={documentOptions}
+                invalid={!!errors.documentId}
+                className="w-full"
+              />
+            )}
+          />
+          <FieldDescription id={`${id}-documentId-description`}>
+            Opsional. Interviewer akan menggali proyek spesifik dari CV yang
+            sudah punya teks.{" "}
+            <Link
+              href="/documents"
+              className="text-foreground underline underline-offset-4"
+            >
+              Kelola teks CV di Dokumen
+            </Link>
+            .
+          </FieldDescription>
+          <FieldError
+            id={`${id}-documentId-error`}
+            errors={[errors.documentId]}
+          />
+        </Field>
+
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field data-invalid={!!errors.targetRole}>
+            <FieldLabel htmlFor={`${id}-targetRole`}>
+              Role / posisi target
+            </FieldLabel>
+            <Input
+              id={`${id}-targetRole`}
+              placeholder="Contoh: Frontend Engineer, Product Manager"
+              aria-invalid={!!errors.targetRole}
+              {...form.register("targetRole")}
+            />
+            <FieldError
+              id={`${id}-targetRole-error`}
+              errors={[errors.targetRole]}
+            />
+          </Field>
+
+          <Field data-invalid={!!errors.focusTopics}>
+            <FieldLabel htmlFor={`${id}-focusTopics`}>
+              Fokus topik / tech stack
+            </FieldLabel>
+            <Input
+              id={`${id}-focusTopics`}
+              placeholder="Contoh: React, TypeScript, sistem terdistribusi"
+              aria-invalid={!!errors.focusTopics}
+              {...form.register("focusTopics")}
+            />
+            <FieldError
+              id={`${id}-focusTopics-error`}
+              errors={[errors.focusTopics]}
+            />
+          </Field>
+        </div>
+
         <div className="grid gap-5 sm:grid-cols-2">
           {FIELDS.map(({ name, label, hint, options }) => (
             <Field key={name} data-invalid={!!errors[name]}>
@@ -167,6 +266,60 @@ export function SimulationSettingsForm({
               <FieldError id={`${id}-${name}-error`} errors={[errors[name]]} />
             </Field>
           ))}
+        </div>
+
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor={`${id}-timedMode`}>Mode waktu</FieldLabel>
+            <Controller
+              control={form.control}
+              name="timedMode"
+              render={({ field }) => (
+                <OptionSelect
+                  id={`${id}-timedMode`}
+                  value={field.value ? "timed" : "relaxed"}
+                  onValueChange={(value) => field.onChange(value === "timed")}
+                  options={[
+                    { value: "relaxed", label: "Santai (tanpa batas waktu)" },
+                    {
+                      value: "timed",
+                      label: "Simulasi nyata (timer tampil aktif)",
+                    },
+                  ]}
+                  className="w-full"
+                />
+              )}
+            />
+          </Field>
+
+          <Field>
+            <FieldLabel htmlFor={`${id}-showReadinessSignal`}>
+              Ringkasan akhir
+            </FieldLabel>
+            <label className="flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-sm">
+              <Controller
+                control={form.control}
+                name="showReadinessSignal"
+                render={({ field }) => (
+                  <Checkbox
+                    id={`${id}-showReadinessSignal`}
+                    checked={Boolean(field.value)}
+                    onCheckedChange={(checked) =>
+                      field.onChange(Boolean(checked))
+                    }
+                    className="mt-0.5"
+                  />
+                )}
+              />
+              <span className="flex flex-col gap-0.5">
+                <span>Tampilkan sinyal kesiapan</span>
+                <span className="text-xs text-muted-foreground">
+                  Secara bawaan disembunyikan agar tetap tenang; tetap bisa
+                  dibuka setelah sesi selesai.
+                </span>
+              </span>
+            </label>
+          </Field>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-5">

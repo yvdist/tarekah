@@ -1,23 +1,22 @@
-// Fixed locale and time zone so the text does not depend on the server's.
-const hourFormatter = new Intl.DateTimeFormat("en-GB", {
-  hour: "numeric",
-  hourCycle: "h23",
-  timeZone: "Asia/Jakarta",
-});
+import { DEFAULT_TIME_ZONE, resolveTimeZone } from "@/lib/timezone";
 
-const longDateFormatter = new Intl.DateTimeFormat("id-ID", {
-  weekday: "long",
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "Asia/Jakarta",
-});
-
-// The hour of the day in WIB, 0 to 23. `now` is passed in so the caller
-// decides where the clock is read.
-export function hourInJakarta(now: number) {
-  return Number(hourFormatter.format(new Date(now)));
+// The hour of the day in the given zone, 0 to 23. `now` is passed in so the
+// caller decides where the clock is read.
+export function hourInTimeZone(
+  now: number,
+  timeZone: string = DEFAULT_TIME_ZONE,
+) {
+  return Number(
+    new Intl.DateTimeFormat("en-GB", {
+      hour: "numeric",
+      hourCycle: "h23",
+      timeZone: resolveTimeZone(timeZone),
+    }).format(new Date(now)),
+  );
 }
+
+export const hourInJakarta = (now: number) =>
+  hourInTimeZone(now, DEFAULT_TIME_ZONE);
 
 // The dashboard greets in Sundanese, by time of day.
 export function greetingFor(hour: number) {
@@ -36,7 +35,16 @@ export function greetingFor(hour: number) {
   return "Wilujeng wengi";
 }
 
-// "Jumat, 9 Okt 2026", in WIB.
-export function formatLongDate(now: number) {
-  return longDateFormatter.format(new Date(now));
+// "Jumat, 9 Okt 2026", in the given zone.
+export function formatLongDate(
+  now: number,
+  timeZone: string = DEFAULT_TIME_ZONE,
+) {
+  return new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: resolveTimeZone(timeZone),
+  }).format(new Date(now));
 }

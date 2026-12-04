@@ -7,6 +7,7 @@ import { Panel } from "@/components/panel";
 import { DetailSkeleton, TextSkeleton } from "@/components/skeletons";
 import { buttonVariants } from "@/components/ui/button";
 import type { ApplicationStatus } from "@/db/schema/enum-values";
+import { CvMatchPanel } from "@/features/applications/components/cv-match-panel";
 import { DeleteApplicationButton } from "@/features/applications/components/delete-application-dialog";
 import { FollowUpActions } from "@/features/applications/components/follow-up-actions";
 import { FollowUpBadge } from "@/features/applications/components/follow-up-badge";
@@ -29,8 +30,11 @@ import { AddInterviewButton } from "@/features/interviews/components/interview-a
 import { InterviewList } from "@/features/interviews/components/interview-list";
 import { getInterviews } from "@/features/interviews/queries";
 import { getPracticeOffer } from "@/features/practice/queries";
+import { getUserTimeZone } from "@/features/settings/queries";
 
 export const metadata: Metadata = { title: "Detail lamaran" };
+
+export const maxDuration = 60;
 
 export default function ApplicationPage({
   params,
@@ -56,7 +60,10 @@ async function ApplicationDetails({
   params,
 }: Pick<PageProps<"/applications/[id]">, "params">) {
   const { id } = await params;
-  const application = await getApplication(id);
+  const [application, timeZone] = await Promise.all([
+    getApplication(id),
+    getUserTimeZone(),
+  ]);
 
   return (
     <>
@@ -181,12 +188,27 @@ async function ApplicationDetails({
             <JobDescription text={application.jobDescription} />
           </Panel>
 
+          <Panel title="Kecocokan CV & lowongan">
+            <CvMatchPanel
+              applicationId={application.id}
+              hasJobDescription={Boolean(application.jobDescription?.trim())}
+              cvDocumentId={application.cvDocumentId}
+              cvHasContent={Boolean(application.cvDocument?.hasContent)}
+              initialAnalysis={application.parsedCvAnalysis}
+            />
+          </Panel>
+
           <Panel
             title="Interview"
-            action={<AddInterviewButton applicationId={application.id} />}
+            action={
+              <AddInterviewButton
+                applicationId={application.id}
+                timeZone={timeZone}
+              />
+            }
           >
             <Suspense fallback={<TextSkeleton />}>
-              <Interviews applicationId={application.id} />
+              <Interviews applicationId={application.id} timeZone={timeZone} />
             </Suspense>
           </Panel>
 
@@ -201,7 +223,10 @@ async function ApplicationDetails({
             parent, so the heading stays a direct child of the section. */}
         <section className="flex flex-col gap-5 rounded-lg border bg-card p-5 sm:p-6">
           <h2 className="text-[0.9375rem] font-medium">Riwayat status</h2>
-          <StatusTimeline events={application.statusEvents} />
+          <StatusTimeline
+            events={application.statusEvents}
+            timeZone={timeZone}
+          />
         </section>
       </div>
     </>
@@ -232,8 +257,19 @@ async function PracticeLink({
   );
 }
 
-async function Interviews({ applicationId }: { applicationId: string }) {
-  return <InterviewList interviews={await getInterviews(applicationId)} />;
+async function Interviews({
+  applicationId,
+  timeZone,
+}: {
+  applicationId: string;
+  timeZone: string;
+}) {
+  return (
+    <InterviewList
+      interviews={await getInterviews(applicationId)}
+      timeZone={timeZone}
+    />
+  );
 }
 
 async function Contacts({ applicationId }: { applicationId: string }) {

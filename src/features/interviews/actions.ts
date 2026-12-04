@@ -6,9 +6,10 @@ import { db } from "@/db";
 import { applications, interviews } from "@/db/schema";
 import { applicationIdSchema } from "@/features/applications/schemas";
 import { syncInterviewQuestions } from "@/features/questions/data";
+import { getUserTimeZone } from "@/features/settings/queries";
 import { invalidResult, type ActionResult } from "@/lib/action-result";
 import { requireUser } from "@/lib/auth";
-import { interviewFormSchema, interviewIdSchema } from "./schemas";
+import { createInterviewFormSchema, interviewIdSchema } from "./schemas";
 
 const NOT_FOUND_MESSAGE = "Interview tidak ditemukan.";
 
@@ -23,7 +24,8 @@ export async function createInterview(
     return { ok: false, message: "Lamaran tidak ditemukan." };
   }
 
-  const parsed = interviewFormSchema.safeParse(input);
+  const timeZone = await getUserTimeZone();
+  const parsed = createInterviewFormSchema(timeZone).safeParse(input);
 
   if (!parsed.success) {
     return invalidResult(parsed.error);
@@ -76,7 +78,8 @@ export async function updateInterview(
     return { ok: false, message: NOT_FOUND_MESSAGE };
   }
 
-  const parsed = interviewFormSchema.safeParse(input);
+  const timeZone = await getUserTimeZone();
+  const parsed = createInterviewFormSchema(timeZone).safeParse(input);
 
   if (!parsed.success) {
     return invalidResult(parsed.error);

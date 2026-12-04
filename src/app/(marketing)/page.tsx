@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { AccentE, Logo, Wordmark } from "@/components/brand/logo";
 import { MegaMendung } from "@/components/brand/mega-mendung";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -6,6 +7,7 @@ import { SessionLink } from "@/features/auth/components/session-link";
 import { BoardPreview } from "@/features/marketing/components/board-preview";
 import { DeskPreview } from "@/features/marketing/components/desk-preview";
 import { FollowUpDemo } from "@/features/marketing/components/follow-up-demo";
+import { InterviewPreview } from "@/features/marketing/components/interview-preview";
 import { StepsPreview } from "@/features/marketing/components/steps-preview";
 import { TimelinePreview } from "@/features/marketing/components/timeline-preview";
 import { cn } from "@/lib/utils";
@@ -20,6 +22,12 @@ const FEATURES = [
     body: "Tentukan berapa hari kamu mau menunggu kabar. Saat waktunya lewat, Tarékah memberi tanda kecil berwarna kunyit. Tidak ada notifikasi yang memburu.",
     hint: "Coba ubah lamanya.",
     preview: <FollowUpDemo />,
+  },
+  {
+    title: "Latihan interview yang menggali CV-mu",
+    body: "AI menjadi interviewer lintas profesi: membaca posisi dan isi CV-mu, memberi pertanyaan lanjutan yang relevan, lengkap dengan scratchpad kode dan rubrik evaluasi tenang.",
+    hint: "Coba pindah antara ruang simulasi dan rubrik.",
+    preview: <InterviewPreview />,
   },
   {
     title: "Semua catatan di satu meja",
@@ -47,6 +55,23 @@ const FACTS = [
     term: "Hanya kamu yang melihat",
     detail:
       "Setiap catatan terikat ke akunmu. Tidak ada profil publik, tidak ada papan peringkat.",
+  },
+  {
+    term: "AI dengan key sendiri (BYOK)",
+    detail: (
+      <>
+        Pakai key Google Gemini, Groq, atau OpenRouter (banyak pilihan gratis
+        tanpa kartu kredit). Key dienkripsi AES-256-GCM dan dijelaskan terbuka
+        di{" "}
+        <Link
+          href="/privacy"
+          className="text-foreground underline underline-offset-4"
+        >
+          kebijakan privasi
+        </Link>
+        .
+      </>
+    ),
   },
   {
     term: "Datamu bisa dibawa pulang",
@@ -126,8 +151,9 @@ export default function LandingPage() {
             </span>
           </h1>
           <p className="relative mt-6 max-w-xl rise-in text-lg text-pretty text-muted-foreground [--i:3]">
-            Catat ke mana saja kamu melamar, kapan harus follow-up, dan sudah
-            sejauh mana jalanmu. Tenang, rapi, dan tanpa menghakimi.
+            Catat ke mana saja kamu melamar, kapan harus follow-up, dan latih
+            interview dengan AI yang membaca CV serta lowonganmu. Tenang, rapi,
+            dan tanpa menghakimi.
           </p>
           <div className="relative mt-8 flex rise-in flex-wrap items-center gap-2 [--i:4]">
             <SessionLink
@@ -278,12 +304,17 @@ export default function LandingPage() {
               .
             </p>
           </div>
-          <a
-            href={REPO_URL}
-            className={cn(FOOTER_LINK, "text-xs text-muted-foreground")}
-          >
-            Kode di GitHub
-          </a>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
+            <Link href="/privacy" className={FOOTER_LINK}>
+              Kebijakan privasi
+            </Link>
+            <Link href="/terms" className={FOOTER_LINK}>
+              Ketentuan layanan
+            </Link>
+            <a href={REPO_URL} className={FOOTER_LINK}>
+              Kode di GitHub
+            </a>
+          </div>
         </div>
       </footer>
     </>

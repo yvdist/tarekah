@@ -82,6 +82,9 @@ async function Documents() {
                         >
                           {document.label}
                         </span>
+                        {document.content ? (
+                          <Badge variant="secondary">Teks siap untuk AI</Badge>
+                        ) : null}
                         {document.isArchived ? (
                           <Badge variant="outline">Diarsipkan</Badge>
                         ) : null}

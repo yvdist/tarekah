@@ -197,7 +197,11 @@ export const INTERVIEW_TYPE_CATEGORIES: Record<
   hr_screening: "hr_general",
   behavioral: "behavioral",
   technical_backend: "technical_backend",
+  technical_general: "general_technical",
+  system_design: "system_design",
   system_design_light: "system_design",
+  case_study: "product_design",
+  cv_deep_dive: "behavioral",
   ai_builder: "ai_llm",
 };
 
@@ -228,7 +232,30 @@ export const shouldOfferPractice = (
   status === "interview" ||
   interviews.some((interview) => interview.scheduledAt.getTime() > now);
 
-const SENIOR_TITLE = /\b(senior|sr|lead|staff|principal)\b/i;
+const LEAD_STAFF_TITLE = /\b(lead|staff|principal|architect|head)\b/i;
+const SENIOR_TITLE = /\b(senior|sr)\b/i;
+const ENTRY_TITLE = /\b(intern|internship|fresh|graduate|entry|trainee)\b/i;
+const JUNIOR_TITLE = /\b(junior|jr)\b/i;
+
+function suggestLevel(position: string): PracticeLevel {
+  if (LEAD_STAFF_TITLE.test(position)) {
+    return "lead_staff";
+  }
+
+  if (SENIOR_TITLE.test(position)) {
+    return "senior";
+  }
+
+  if (ENTRY_TITLE.test(position)) {
+    return "entry";
+  }
+
+  if (JUNIOR_TITLE.test(position)) {
+    return "junior";
+  }
+
+  return "mid";
+}
 
 // The settings an application suggests. Every one of them can be changed
 // before the session starts.
@@ -245,7 +272,7 @@ export function suggestSettings(application: {
     interviewType: application.stage
       ? STAGE_INTERVIEW_TYPES[application.stage]
       : "behavioral",
-    level: SENIOR_TITLE.test(application.position) ? "senior" : "mid",
+    level: suggestLevel(application.position),
     language: application.jobDescription?.trim()
       ? detectLanguage(application.jobDescription)
       : "id",

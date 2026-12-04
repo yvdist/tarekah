@@ -11,10 +11,19 @@ import {
   companies,
   documents,
 } from "@/db/schema";
-import type { ApplicationStatus, DocumentType } from "@/db/schema/enum-values";
+import type {
+  AiProvider,
+  ApplicationStatus,
+  DocumentType,
+} from "@/db/schema/enum-values";
+import { reportAiError } from "@/features/ai/errors";
+import { getModelForUser } from "@/features/ai/model";
 import { invalidResult, type ActionResult } from "@/lib/action-result";
 import { requireUser } from "@/lib/auth";
+import { analyzeCvMatch, type StoredCvAnalysis } from "./cv-match";
 import { FOLLOW_UP_STATUSES } from "./follow-up";
+import { parseJobPosting, type ParsedJob } from "./parse-job";
+import { CV_MATCH_PROMPT_VERSION } from "./prompts/cv-match";
 import {
   applicationFormSchema,
   applicationIdSchema,
@@ -373,4 +382,174 @@ async function recordStatusChange(
   });
 
   return { status: nextStatus, statusChangedAt: now };
+}
+
+const rawJobTextSchema = z
+  .string()
+  .trim()
+  .min(20, "Tempel teks lowongan minimal 20 karakter")
+  .max(25_000, "Teks lowongan maksimal 25.000 karakter");
+
+export type ExtractJobOutcome =
+  { status: "ready"; parsed: ParsedJob } | { status: "not_configured" };
+
+export async function extractJobFromTextAction(
+  rawText: unknown,
+): Promise<ActionResult<ExtractJobOutcome>> {
+  const user = await requireUser();
+  const parsedInput = rawJobTextSchema.safeParse(rawText);
+
+  if (!parsedInput.success) {
+    return {
+      ok: false,
+      message:
+        parsedInput.error.issues[0]?.message ?? "Teks lowongan tidak valid.",
+    };
+  }
+
+  let provider: AiProvider | undefined;
+
+  try {
+    const resolved = await getModelForUser(db, user.id);
+
+    if (!resolved) {
+      return { ok: true, data: { status: "not_configured" } };
+    }
+
+    provider = resolved.provider;
+
+    const parsed = await parseJobPosting({
+      model: resolved.model,
+      rawText: parsedInput.data,
+    });
+
+    return { ok: true, data: { status: "ready", parsed } };
+  } catch (error) {
+    return {
+      ok: false,
+      message: reportAiError(error, { where: "parse_job", provider }).message,
+    };
+  }
+}
+
+export type AnalyzeCvOutcome =
+  | { status: "ready"; analysis: StoredCvAnalysis }
+  | { status: "not_configured" };
+
+export async function analyzeApplicationCvAction(
+  applicationId: unknown,
+): Promise<ActionResult<AnalyzeCvOutcome>> {
+  const user = await requireUser();
+  const parsedId = applicationIdSchema.safeParse(applicationId);
+
+  if (!parsedId.success) {
+    return { ok: false, message: NOT_FOUND_MESSAGE };
+  }
+
+  const [application] = await db
+    .select({
+      id: applications.id,
+      position: applications.position,
+      jobDescription: applications.jobDescription,
+      cvDocumentId: applications.cvDocumentId,
+      companyName: companies.name,
+    })
+    .from(applications)
+    .innerJoin(
+      companies,
+      and(
+        eq(companies.id, applications.companyId),
+        eq(companies.userId, user.id),
+      ),
+    )
+    .where(
+      and(eq(applications.id, parsedId.data), eq(applications.userId, user.id)),
+    )
+    .limit(1);
+
+  if (!application) {
+    return { ok: false, message: NOT_FOUND_MESSAGE };
+  }
+
+  if (!application.jobDescription?.trim()) {
+    return {
+      ok: false,
+      message:
+        "Tambahkan deskripsi pekerjaan di lamaran ini dulu sebelum menganalisis kecocokan CV.",
+    };
+  }
+
+  if (!application.cvDocumentId) {
+    return {
+      ok: false,
+      message: "Tautkan versi CV di lamaran ini terlebih dahulu.",
+    };
+  }
+
+  const [cv] = await db
+    .select({ id: documents.id, content: documents.content })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.id, application.cvDocumentId),
+        eq(documents.userId, user.id),
+      ),
+    )
+    .limit(1);
+
+  if (!cv || !cv.content?.trim()) {
+    return {
+      ok: false,
+      message:
+        "CV yang tertaut belum memiliki teks. Ekstrak dari PDF atau tempel teksnya di halaman Dokumen.",
+    };
+  }
+
+  let provider: AiProvider | undefined;
+
+  try {
+    const resolved = await getModelForUser(db, user.id);
+
+    if (!resolved) {
+      return { ok: true, data: { status: "not_configured" } };
+    }
+
+    provider = resolved.provider;
+
+    const result = await analyzeCvMatch({
+      model: resolved.model,
+      position: application.position,
+      companyName: application.companyName,
+      jobDescription: application.jobDescription,
+      resumeText: cv.content,
+    });
+
+    const analysis: StoredCvAnalysis = {
+      promptVersion: CV_MATCH_PROMPT_VERSION,
+      provider: resolved.provider,
+      model: resolved.modelId,
+      documentId: cv.id,
+      analyzedAt: new Date().toISOString(),
+      result,
+    };
+
+    await db
+      .update(applications)
+      .set({ cvAnalysis: analysis })
+      .where(
+        and(
+          eq(applications.id, application.id),
+          eq(applications.userId, user.id),
+        ),
+      );
+
+    updateTag(`applications:${user.id}`);
+
+    return { ok: true, data: { status: "ready", analysis } };
+  } catch (error) {
+    return {
+      ok: false,
+      message: reportAiError(error, { where: "cv_match", provider }).message,
+    };
+  }
 }

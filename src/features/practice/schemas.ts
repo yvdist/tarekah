@@ -6,12 +6,13 @@ import {
   PRACTICE_LEVELS,
   PRACTICE_TONES,
 } from "@/db/schema/enum-values";
-import { optionalId } from "@/lib/form-schemas";
+import { optionalId, optionalText } from "@/lib/form-schemas";
 import { CONTROL_KINDS, SIMULATION_DURATIONS } from "./simulation";
 
 // Long enough for a five-minute spoken answer written out, short enough to
 // keep one request to the user's provider small.
 export const ANSWER_MAX_LENGTH = 6000;
+export const SCRATCHPAD_MAX_LENGTH = 4000;
 
 export const practiceLanguageSchema = z.enum(PRACTICE_LANGUAGES);
 
@@ -90,20 +91,35 @@ export type StoredFeedback = z.infer<typeof storedFeedbackSchema>;
 // The settings a simulation starts with.
 export const simulationSettingsSchema = z.object({
   applicationId: optionalId,
+  documentId: optionalId.optional().transform((value) => value ?? null),
   interviewType: z.enum(PRACTICE_INTERVIEW_TYPES),
   level: z.enum(PRACTICE_LEVELS),
   language: practiceLanguageSchema,
   tone: z.enum(PRACTICE_TONES),
   duration: z.enum(SIMULATION_DURATIONS),
+  targetRole: optionalText(120)
+    .optional()
+    .transform((value) => value ?? null),
+  focusTopics: optionalText(500)
+    .optional()
+    .transform((value) => value ?? null),
+  timedMode: z.boolean().optional().default(false),
+  showReadinessSignal: z.boolean().optional().default(false),
 });
 
 export type SimulationSettingsInput = z.input<typeof simulationSettingsSchema>;
 export type SimulationSettings = z.output<typeof simulationSettingsSchema>;
 
 // The answer box of a simulation.
-export const simulationAnswerSchema = z.object({ text: answerText });
+export const simulationAnswerSchema = z.object({
+  text: answerText,
+  scratchpad: optionalText(SCRATCHPAD_MAX_LENGTH)
+    .optional()
+    .transform((value) => value ?? null),
+});
 
 export type SimulationAnswerInput = z.input<typeof simulationAnswerSchema>;
+export type SimulationAnswerValues = z.output<typeof simulationAnswerSchema>;
 
 // What the candidate sends in a simulation: an answer, or one of the two
 // phrases, whose text the server writes itself.
@@ -127,10 +143,55 @@ export const turnOriginSchema = z.object({
 
 export type TurnOrigin = z.infer<typeof turnOriginSchema>;
 
-// The closing summary of a simulation, as the model answers it. Required and
-// unbounded like feedbackSchema, for the same reason; `storyId` is nullable
-// rather than optional. No score here either.
-export const simulationSummarySchema = z.object({
+// The adaptive interview plan generated at the start of a session.
+// Strict Output.object shape: no .optional(), no length bounds.
+export const blueprintSegmentSchema = z.object({
+  title: z.string(),
+  objective: z.string(),
+  targetTurns: z.number(),
+  resumeProbes: z.array(z.string()),
+});
+
+export const blueprintSchema = z.object({
+  segments: z.array(blueprintSegmentSchema),
+});
+
+export type BlueprintSegment = z.infer<typeof blueprintSegmentSchema>;
+export type InterviewBlueprint = z.infer<typeof blueprintSchema>;
+
+export const storedBlueprintSchema = z.object({
+  promptVersion: z.string(),
+  provider: z.enum(AI_PROVIDERS),
+  model: z.string(),
+  result: blueprintSchema,
+});
+
+export type StoredBlueprint = z.infer<typeof storedBlueprintSchema>;
+
+export const RUBRIC_DIMENSIONS = [
+  "communication",
+  "structure_star",
+  "domain_depth",
+  "cv_jd_alignment",
+  "problem_solving",
+] as const;
+
+export type RubricDimension = (typeof RUBRIC_DIMENSIONS)[number];
+
+export const RUBRIC_RATINGS = ["needs_work", "solid", "strong"] as const;
+
+export type RubricRating = (typeof RUBRIC_RATINGS)[number];
+
+export const READINESS_SIGNALS = [
+  "not_ready_yet",
+  "borderline",
+  "ready",
+  "strong_fit",
+] as const;
+
+export type ReadinessSignal = (typeof READINESS_SIGNALS)[number];
+
+const simulationSummaryV1Schema = z.object({
   overallStrengths: z.array(z.string()),
   focusAreas: z.array(
     z.object({ aspect: z.enum(FEEDBACK_ASPECTS), note: z.string() }),
@@ -152,14 +213,52 @@ export const simulationSummarySchema = z.object({
   ),
 });
 
+// The closing summary of a simulation, as the model answers it. Required and
+// unbounded like feedbackSchema, for the same reason; `storyId` is nullable
+// rather than optional. No numeric score.
+export const simulationSummarySchema = simulationSummaryV1Schema.extend({
+  rubric: z.array(
+    z.object({
+      dimension: z.enum(RUBRIC_DIMENSIONS),
+      rating: z.enum(RUBRIC_RATINGS),
+      evidence: z.string(),
+      nextStep: z.string(),
+    }),
+  ),
+  blindSpots: z.array(z.string()),
+  readinessSignal: z.enum(READINESS_SIGNALS),
+  readinessNote: z.string(),
+});
+
 export type SimulationSummary = z.infer<typeof simulationSummarySchema>;
 
-// What practice_sessions.summary holds.
+export type NormalizedSimulationSummary = Omit<
+  SimulationSummary,
+  "readinessSignal"
+> & {
+  readinessSignal: ReadinessSignal | null;
+};
+
+const normalizedSummaryResultSchema = z
+  .union([simulationSummarySchema, simulationSummaryV1Schema])
+  .transform((result): NormalizedSimulationSummary =>
+    "rubric" in result
+      ? result
+      : {
+          ...result,
+          rubric: [],
+          blindSpots: [],
+          readinessSignal: null,
+          readinessNote: "",
+        },
+  );
+
+// What practice_sessions.summary holds (supports both v1 and v2 summaries).
 export const storedSummarySchema = z.object({
   promptVersion: z.string(),
   provider: z.enum(AI_PROVIDERS),
   model: z.string(),
-  result: simulationSummarySchema,
+  result: normalizedSummaryResultSchema,
 });
 
 export type StoredSummary = z.infer<typeof storedSummarySchema>;

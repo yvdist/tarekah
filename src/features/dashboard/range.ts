@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { z } from "zod";
+import { DEFAULT_TIME_ZONE, resolveTimeZone } from "@/lib/timezone";
 
 export const RANGE_PRESETS = [
   { value: "30d", label: "30 hari" },
@@ -23,16 +24,20 @@ const ALL_TIME: DateRange = { from: null, to: null, preset: "all" };
 const presetSchema = z.enum(RANGE_PRESETS.map((preset) => preset.value));
 const dateSchema = z.iso.date();
 
-const jakartaDateFormatter = new Intl.DateTimeFormat("sv-SE", {
-  dateStyle: "short",
-  timeZone: "Asia/Jakarta",
-});
-
-// Today's calendar date in WIB as "YYYY-MM-DD". `now` is passed in so the
-// caller decides where the clock is read.
-export function todayInJakarta(now: number) {
-  return jakartaDateFormatter.format(new Date(now));
+// Today's calendar date in the given zone as "YYYY-MM-DD". `now` is passed in
+// so the caller decides where the clock is read.
+export function todayInTimeZone(
+  now: number,
+  timeZone: string = DEFAULT_TIME_ZONE,
+) {
+  return new Intl.DateTimeFormat("sv-SE", {
+    dateStyle: "short",
+    timeZone: resolveTimeZone(timeZone),
+  }).format(new Date(now));
 }
+
+export const todayInJakarta = (now: number) =>
+  todayInTimeZone(now, DEFAULT_TIME_ZONE);
 
 function addDays(date: string, days: number) {
   const value = new Date(`${date}T00:00:00Z`);
@@ -56,10 +61,11 @@ function parseDate(value: string | undefined) {
 // prerendering.
 export async function resolveCurrentRange(
   params: Record<string, string | string[] | undefined>,
+  timeZone: string = DEFAULT_TIME_ZONE,
 ) {
   await connection();
 
-  return resolveRange(params, todayInJakarta(Date.now()));
+  return resolveRange(params, todayInTimeZone(Date.now(), timeZone));
 }
 
 // The values come from the URL, so anything that does not parse falls back to

@@ -7,10 +7,16 @@ import { FormSkeleton, TextSkeleton } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { AiCredentialList } from "@/features/ai/components/ai-credential-list";
 import { AiSettingsForm } from "@/features/ai/components/ai-settings-form";
+import { ByokGuide } from "@/features/ai/components/byok-guide";
 import { getAiSettings } from "@/features/ai/queries";
 import { signOutAction } from "@/features/auth/actions";
+import { DeleteAccountPanel } from "@/features/settings/components/delete-account-panel";
 import { FollowUpSettingsForm } from "@/features/settings/components/follow-up-settings-form";
-import { getFollowUpSettings } from "@/features/settings/queries";
+import { TimeZoneSettingsForm } from "@/features/settings/components/timezone-settings-form";
+import {
+  getFollowUpSettings,
+  getUserTimeZone,
+} from "@/features/settings/queries";
 import { requireUser } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Pengaturan" };
@@ -46,10 +52,18 @@ export default function SettingsPage() {
             <FollowUpSettings />
           </Suspense>
         </Panel>
+        <Panel title="Zona waktu">
+          <Suspense fallback={<FormSkeleton fields={1} bare />}>
+            <TimeZoneSettings />
+          </Suspense>
+        </Panel>
         <Panel id="ai" title="AI">
           <Suspense fallback={<FormSkeleton fields={3} bare />}>
             <AiSettings />
           </Suspense>
+        </Panel>
+        <Panel title="Hapus akun">
+          <DeleteAccountPanel />
         </Panel>
       </div>
     </div>
@@ -86,6 +100,12 @@ async function FollowUpSettings() {
   );
 }
 
+async function TimeZoneSettings() {
+  const timeZone = await getUserTimeZone();
+
+  return <TimeZoneSettingsForm defaultTimeZone={timeZone} />;
+}
+
 async function AiSettings() {
   const { credentials, activeProvider, serverReady } = await getAiSettings();
 
@@ -110,6 +130,7 @@ async function AiSettings() {
         Pakai key-mu sendiri untuk mendapat masukan saat latihan. Tanpa key,
         latihan tetap bisa dipakai dan jawabanmu tetap tersimpan.
       </p>
+      <ByokGuide />
       {saved.length > 0 ? (
         <AiCredentialList credentials={saved} activeProvider={activeProvider} />
       ) : null}
@@ -123,10 +144,11 @@ async function AiSettings() {
         terenkripsi dan tidak pernah ditampilkan lagi.
       </p>
       <p className="text-xs text-muted-foreground">
-        Key Google atau OpenAI juga dipakai untuk mengubah rekaman jawabanmu
-        jadi teks di browser yang belum bisa mengenali ucapan, walau bukan
-        provider yang aktif. Key yang baru disimpan langsung menjadi yang aktif;
-        pilih &quot;Jadikan aktif&quot; di provider lain untuk mengembalikannya.
+        Key Google, Groq, atau OpenAI juga dipakai untuk mengubah rekaman
+        jawabanmu jadi teks di browser yang belum bisa mengenali ucapan, walau
+        bukan provider yang aktif. Key yang baru disimpan langsung menjadi yang
+        aktif; pilih &quot;Jadikan aktif&quot; di provider lain untuk
+        mengembalikannya.
       </p>
     </div>
   );

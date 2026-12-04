@@ -71,7 +71,21 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
           </div>
         </div>
         <p className="text-center text-xs text-muted-foreground">
-          Data lamaranmu hanya bisa dilihat olehmu.
+          Data lamaranmu hanya bisa dilihat olehmu. Baca{" "}
+          <Link
+            href="/privacy"
+            className="text-foreground underline underline-offset-4"
+          >
+            kebijakan privasi
+          </Link>{" "}
+          dan{" "}
+          <Link
+            href="/terms"
+            className="text-foreground underline underline-offset-4"
+          >
+            ketentuan layanan
+          </Link>
+          .
         </p>
       </div>
     </main>

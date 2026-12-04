@@ -1,10 +1,9 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Volume2, VolumeX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { Panel } from "@/components/panel";
@@ -27,7 +26,10 @@ import {
 } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import type { PracticeSessionStatus } from "@/db/schema/enum-values";
+import type { SpeechProvider } from "@/features/ai/speech";
 import type { TranscriptionProvider } from "@/features/ai/transcription";
+import { useAudioLevel } from "@/hooks/use-audio-level";
+import { useLocalCamera } from "@/hooks/use-local-camera";
 import { readLocalFlag, useLocalFlag } from "@/hooks/use-local-flag";
 import { useSpeechSynthesis } from "@/hooks/use-speech-synthesis";
 import { describedBy } from "@/lib/form-errors";
@@ -37,13 +39,16 @@ import {
   requestSimulationSummary,
   sendSimulationTurn,
   streamInterviewerReply,
+  synthesizeInterviewerTurn,
   type SummaryOutcome,
 } from "../actions";
+import { activeSegmentForAnswer } from "../blueprint";
 import type { SummaryView as Summary } from "../data";
 import type { SimulationDetail } from "../queries";
 import {
   ANSWER_MAX_LENGTH,
   type SimulationAnswerInput,
+  type SimulationAnswerValues,
   simulationAnswerSchema,
 } from "../schemas";
 import {
@@ -57,6 +62,7 @@ import {
 } from "../simulation";
 import { INTERVIEWER_VOICE_KEY, SPEECH_LOCALES } from "../voice";
 import { AiInvite } from "./ai-invite";
+import { InterviewRoom } from "./interview-room";
 import { SpokenDuration } from "./spoken-duration";
 import { SummaryView } from "./summary-view";
 import { Transcript, type TranscriptTurn } from "./transcript";
@@ -91,11 +97,14 @@ const SUMMARY_FAILED_MESSAGE = "Ringkasan gagal diminta. Coba lagi.";
 export function Simulation({
   session,
   transcriptionProvider,
+  speechProvider = null,
   summaryReady = false,
 }: {
   session: SimulationDetail;
   // Whose key turns a recording into text where the browser cannot listen.
   transcriptionProvider: TranscriptionProvider | null;
+  // Whose key synthesizes natural interviewer audio when available.
+  speechProvider?: SpeechProvider | null;
   // The history says the session has its summary, which this page could not
   // read yet. Nothing is generated on the server while the page renders; this
   // asks for it instead, and the server returns the stored one when it is
@@ -120,24 +129,97 @@ export function Simulation({
   );
   const [spoken, setSpoken] = useState("");
   const [listening, setListening] = useState(false);
+  const [scratchpad, setScratchpad] = useState("");
+  const [handsFree, setHandsFree] = useState(false);
+  const [countdown, setCountdown] = useState(3);
+  const [neuralSpeaking, setNeuralSpeaking] = useState(false);
   // How long the microphone was on: for the answer being given, and for the
   // one last sent.
   const [spokenSeconds, setSpokenSeconds] = useState(0);
   const [lastSpokenSeconds, setLastSpokenSeconds] = useState(0);
   const [readAloud, setReadAloud] = useLocalFlag(INTERVIEWER_VOICE_KEY);
   const synthesis = useSpeechSynthesis(SPEECH_LOCALES[session.language]);
+  const camera = useLocalCamera();
+  const audioLevel = useAudioLevel(listening);
+  const neuralAudioRef = useRef<HTMLAudioElement | null>(null);
   const answerNext = useRef(false);
   const summaryPanel = useRef<HTMLDivElement>(null);
-  const form = useForm<SimulationAnswerInput>({
+  const form = useForm<SimulationAnswerInput, unknown, SimulationAnswerValues>({
     resolver: zodResolver(simulationAnswerSchema),
-    defaultValues: { text: "" },
+    defaultValues: { text: "", scratchpad: "" },
   });
   const { errors } = form.formState;
-  const length = useWatch({ control: form.control, name: "text" }).length;
+  const answerText = useWatch({ control: form.control, name: "text" });
+  const length = answerText.length;
 
   const turns = mergeTurns<Turn>(session.turns, learned);
   const step = nextStep(session.maxTurns, turns);
   const answers = countAnswers(turns);
+  const activeSegment = activeSegmentForAnswer(session.blueprint, answers);
+  const latestInterviewerTurn = [...turns]
+    .reverse()
+    .find((turn) => turn.role === "interviewer");
+
+  const stopInterviewerVoice = useCallback(() => {
+    synthesis.cancel();
+
+    if (neuralAudioRef.current) {
+      neuralAudioRef.current.pause();
+      neuralAudioRef.current = null;
+    }
+
+    setNeuralSpeaking(false);
+  }, [synthesis]);
+
+  useEffect(() => () => stopInterviewerVoice(), [stopInterviewerVoice]);
+
+  const speakTurn = useCallback(
+    async (turn: { id: string; content: string }) => {
+      if (!readLocalFlag(INTERVIEWER_VOICE_KEY)) {
+        return;
+      }
+
+      if (speechProvider) {
+        try {
+          setNeuralSpeaking(true);
+          const result = await synthesizeInterviewerTurn(session.id, turn.id);
+
+          if (
+            result.ok &&
+            result.data.status === "ready" &&
+            readLocalFlag(INTERVIEWER_VOICE_KEY)
+          ) {
+            const audio = new Audio(
+              `data:${result.data.mediaType};base64,${result.data.audioBase64}`,
+            );
+            neuralAudioRef.current = audio;
+            audio.onended = () => {
+              neuralAudioRef.current = null;
+              setNeuralSpeaking(false);
+            };
+            audio.onerror = () => {
+              neuralAudioRef.current = null;
+              setNeuralSpeaking(false);
+              synthesis.speak(turn.content);
+            };
+            await audio.play();
+            return;
+          }
+        } catch {
+          // Fall back to browser speechSynthesis cleanly.
+        } finally {
+          if (!neuralAudioRef.current) {
+            setNeuralSpeaking(false);
+          }
+        }
+      }
+
+      if (synthesis.available) {
+        synthesis.speak(turn.content);
+      }
+    },
+    [session.id, speechProvider, synthesis],
+  );
   // What is stored, here or a moment ago from here. A session left alone for
   // too long still reads "in progress" in the database: nothing more can be
   // said in it, but it can be ended.
@@ -259,7 +341,7 @@ export function Simulation({
           // Read from storage, not from the render that started the reply:
           // the switch may have been flipped while it streamed.
           if (readLocalFlag(INTERVIEWER_VOICE_KEY)) {
-            synthesis.speak(event.turn.content);
+            void speakTurn(event.turn);
           }
 
           if (event.closed) {
@@ -285,49 +367,95 @@ export function Simulation({
     }
   }
 
-  async function send(
-    turn: { kind: "answer"; text: string } | { kind: ControlKind },
-  ) {
-    setSending(true);
+  const send = useCallback(
+    async (
+      turn:
+        | { kind: "answer"; text: string; scratchpad?: string }
+        | { kind: ControlKind },
+    ) => {
+      setSending(true);
 
-    try {
-      const saved = await sendSimulationTurn({
-        sessionId: session.id,
-        ...turn,
-      });
+      try {
+        const saved = await sendSimulationTurn({
+          sessionId: session.id,
+          ...turn,
+        });
 
-      if (!saved.ok) {
-        const message = saved.fieldErrors?.text?.[0];
+        if (!saved.ok) {
+          const message = saved.fieldErrors?.text?.[0];
 
-        if (message) {
-          form.setError("text", { message });
-        } else {
-          router.refresh();
+          if (message) {
+            form.setError("text", { message });
+          } else {
+            router.refresh();
+          }
+
+          toast.error(saved.message);
+          return;
         }
 
-        toast.error(saved.message);
+        setLearned((current) => [
+          ...current,
+          { ...saved.data.turn, role: "candidate" },
+        ]);
+
+        if (turn.kind === "answer") {
+          form.reset({ text: "", scratchpad: "" });
+          setScratchpad("");
+          setLastSpokenSeconds(spokenSeconds);
+          setSpokenSeconds(0);
+        }
+      } catch {
+        toast.error("Jawaban gagal dikirim. Coba lagi.");
         return;
+      } finally {
+        setSending(false);
       }
 
-      setLearned((current) => [
-        ...current,
-        { ...saved.data.turn, role: "candidate" },
-      ]);
+      await requestReply();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [form, router, session.id, spokenSeconds],
+  );
 
-      if (turn.kind === "answer") {
-        form.reset();
-        setLastSpokenSeconds(spokenSeconds);
-        setSpokenSeconds(0);
-      }
-    } catch {
-      toast.error("Jawaban gagal dikirim. Coba lagi.");
+  const canAutoSend =
+    handsFree &&
+    !listening &&
+    !busy &&
+    !over &&
+    step.actor === "candidate" &&
+    answerText.trim() !== "";
+  const autoSendSeconds = canAutoSend ? countdown : null;
+
+  // Hands-free mode: when the candidate stops speaking and has text ready,
+  // count down 3 seconds before auto-sending unless cancelled.
+  useEffect(() => {
+    if (!canAutoSend) {
       return;
-    } finally {
-      setSending(false);
     }
 
-    await requestReply();
-  }
+    let remaining = 3;
+    const init = setTimeout(() => setCountdown(3), 0);
+    const interval = setInterval(() => {
+      remaining -= 1;
+
+      if (remaining <= 0) {
+        clearInterval(interval);
+        void send({
+          kind: "answer",
+          text: form.getValues("text"),
+          scratchpad,
+        });
+      } else {
+        setCountdown(remaining);
+      }
+    }, 1000);
+
+    return () => {
+      clearTimeout(init);
+      clearInterval(interval);
+    };
+  }, [canAutoSend, form, scratchpad, send]);
 
   async function end() {
     setSending(true);
@@ -391,6 +519,7 @@ export function Simulation({
                 sessionId={session.id}
                 status={status}
                 summary={summary}
+                initialShowReadinessSignal={session.showReadinessSignal}
                 onRequest={loadSummary}
                 onChange={(view) => setSummary({ status: "ready", view })}
               />
@@ -402,195 +531,241 @@ export function Simulation({
     );
   }
 
-  return (
-    <div className="flex flex-col gap-4">
-      {conversation}
-
-      <Panel
-        title={
-          stale
-            ? "Sesi ditutup"
-            : step.actor === "candidate"
-              ? "Giliranmu"
-              : "Interviewer"
-        }
-        action={
-          synthesis.available && !stale ? (
+  const answerPanel = (
+    <Panel
+      title={
+        stale
+          ? "Sesi ditutup"
+          : step.actor === "candidate"
+            ? "Giliranmu"
+            : "Interviewer"
+      }
+    >
+      {stale ? (
+        <div className="flex flex-col items-start gap-3 text-sm">
+          <p>
+            Sesi ini sudah lebih dari {ABANDON_AFTER_HOURS} jam tidak
+            dilanjutkan, jadi ditutup di sini.{" "}
+            {answers > 0
+              ? "Yang sudah kamu jawab tetap bisa diringkas."
+              : "Belum ada jawaban di dalamnya."}
+          </p>
+          {answers > 0 ? (
+            <Button type="button" disabled={busy} onClick={end}>
+              {sending ? "Mengakhiri…" : "Akhiri dan lihat ringkasan"}
+            </Button>
+          ) : (
+            <Link
+              href="/practice/simulation/new"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              Mulai simulasi baru
+            </Link>
+          )}
+        </div>
+      ) : reply.kind === "not_configured" ? (
+        <AiInvite simulation />
+      ) : reply.kind === "error" ? (
+        <div className="flex flex-col items-start gap-3 text-sm">
+          <p role="alert">
+            {reply.message} Percakapanmu sudah tersimpan, jadi tidak ada yang
+            perlu diulang.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={requestReply}>
+              Coba lagi
+            </Button>
             <Button
               type="button"
               variant="ghost"
-              size="sm"
-              aria-pressed={readAloud}
-              onClick={() => {
-                if (readAloud) {
-                  synthesis.cancel();
-                }
-
-                setReadAloud(!readAloud);
-              }}
+              onClick={() => setConfirmEnd(true)}
             >
-              {readAloud ? <VolumeX /> : <Volume2 />}
-              {readAloud ? "Matikan suara interviewer" : "Bacakan pertanyaan"}
+              Akhiri sesi
             </Button>
-          ) : undefined
-        }
-      >
-        {stale ? (
-          <div className="flex flex-col items-start gap-3 text-sm">
-            <p>
-              Sesi ini sudah lebih dari {ABANDON_AFTER_HOURS} jam tidak
-              dilanjutkan, jadi ditutup di sini.{" "}
-              {answers > 0
-                ? "Yang sudah kamu jawab tetap bisa diringkas."
-                : "Belum ada jawaban di dalamnya."}
-            </p>
-            {answers > 0 ? (
-              <Button type="button" disabled={busy} onClick={end}>
-                {sending ? "Mengakhiri…" : "Akhiri dan lihat ringkasan"}
-              </Button>
-            ) : (
-              <Link
-                href="/practice/simulation/new"
-                className={buttonVariants({ variant: "outline" })}
-              >
-                Mulai simulasi baru
-              </Link>
-            )}
           </div>
-        ) : reply.kind === "not_configured" ? (
-          <AiInvite simulation />
-        ) : reply.kind === "error" ? (
-          <div className="flex flex-col items-start gap-3 text-sm">
-            <p role="alert">
-              {reply.message} Percakapanmu sudah tersimpan, jadi tidak ada yang
-              perlu diulang.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" onClick={requestReply}>
-                Coba lagi
-              </Button>
+        </div>
+      ) : streaming ? (
+        <p className="text-sm text-muted-foreground">
+          Interviewer sedang menjawab…
+        </p>
+      ) : step.actor === "interviewer" ? (
+        <div className="flex flex-col items-start gap-3 text-sm">
+          <p className="text-muted-foreground">
+            {turnCount === 0
+              ? "Tidak ada yang menilai di sini. Ambil napas dulu, lalu mulai saat kamu siap."
+              : "Interviewer belum sempat menjawab giliranmu yang terakhir."}
+          </p>
+          <Button type="button" onClick={requestReply}>
+            {turnCount === 0 ? "Mulai interview" : "Lanjutkan"}
+          </Button>
+        </div>
+      ) : step.actor === "candidate" ? (
+        <form
+          onSubmit={form.handleSubmit(({ text }) =>
+            send({ kind: "answer", text, scratchpad }),
+          )}
+          noValidate
+        >
+          <FieldGroup>
+            <Field data-invalid={!!errors.text}>
+              <FieldLabel htmlFor={`${id}-text`} className="sr-only">
+                Jawabanmu
+              </FieldLabel>
+              <Textarea
+                id={`${id}-text`}
+                aria-describedby={describedBy(
+                  `${id}-text-description`,
+                  !!errors.text && `${id}-text-error`,
+                )}
+                aria-required
+                rows={6}
+                className="min-h-36"
+                placeholder="Jawab seperti kamu mengucapkannya."
+                aria-invalid={!!errors.text}
+                disabled={busy}
+                // What is heard rewrites the field as it is worked out.
+                readOnly={listening}
+                {...form.register("text")}
+              />
+              <FieldDescription
+                id={`${id}-text-description`}
+                className="flex justify-between gap-4"
+              >
+                <span>Jeda itu wajar. Tidak ada batas waktu.</span>
+                <span className="font-figure">
+                  {length}/{ANSWER_MAX_LENGTH}
+                </span>
+              </FieldDescription>
+              <FieldError id={`${id}-text-error`} errors={[errors.text]} />
+            </Field>
+
+            {autoSendSeconds !== null ? (
+              <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/50 px-3 py-2 text-xs">
+                <span>
+                  Mengirim otomatis dalam{" "}
+                  <span className="font-figure font-semibold">
+                    {autoSendSeconds}
+                  </span>{" "}
+                  detik…
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setHandsFree(false);
+                  }}
+                >
+                  Tunggu / Edit dulu
+                </Button>
+              </div>
+            ) : null}
+
+            <VoiceInput
+              transcriptionProvider={transcriptionProvider}
+              language={session.language}
+              disabled={busy}
+              read={() => form.getValues("text")}
+              write={(text) =>
+                form.setValue("text", text, {
+                  shouldDirty: true,
+                  shouldValidate: form.formState.isSubmitted,
+                })
+              }
+              onListening={setListening}
+              onSpoken={(seconds) =>
+                setSpokenSeconds((total) => total + seconds)
+              }
+              // The interviewer's voice would be heard as part of the answer.
+              onStart={stopInterviewerVoice}
+            />
+
+            <div className="flex flex-wrap items-center gap-2 border-t pt-5">
+              {step.controlsLeft > 0
+                ? CONTROL_KINDS.map((kind) => (
+                    <Button
+                      key={kind}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy || listening}
+                      onClick={() => send({ kind })}
+                    >
+                      {CONTROL_PHRASES[session.language][kind]}
+                    </Button>
+                  ))
+                : null}
               <Button
                 type="button"
                 variant="ghost"
+                size="sm"
+                disabled={busy}
                 onClick={() => setConfirmEnd(true)}
               >
                 Akhiri sesi
               </Button>
+              <Button
+                type="submit"
+                disabled={busy || listening}
+                className="ml-auto"
+              >
+                {sending ? "Mengirim…" : "Kirim jawaban"}
+              </Button>
             </div>
-          </div>
-        ) : streaming ? (
-          <p className="text-sm text-muted-foreground">
-            Interviewer sedang menjawab…
-          </p>
-        ) : step.actor === "interviewer" ? (
-          <div className="flex flex-col items-start gap-3 text-sm">
-            <p className="text-muted-foreground">
-              {turnCount === 0
-                ? "Tidak ada yang menilai di sini. Ambil napas dulu, lalu mulai saat kamu siap."
-                : "Interviewer belum sempat menjawab giliranmu yang terakhir."}
-            </p>
-            <Button type="button" onClick={requestReply}>
-              {turnCount === 0 ? "Mulai interview" : "Lanjutkan"}
-            </Button>
-          </div>
-        ) : step.actor === "candidate" ? (
-          <form
-            onSubmit={form.handleSubmit(({ text }) =>
-              send({ kind: "answer", text }),
-            )}
-            noValidate
-          >
-            <FieldGroup>
-              <Field data-invalid={!!errors.text}>
-                <FieldLabel htmlFor={`${id}-text`} className="sr-only">
-                  Jawabanmu
-                </FieldLabel>
-                <Textarea
-                  id={`${id}-text`}
-                  aria-describedby={describedBy(
-                    `${id}-text-description`,
-                    !!errors.text && `${id}-text-error`,
-                  )}
-                  aria-required
-                  rows={6}
-                  className="min-h-36"
-                  placeholder="Jawab seperti kamu mengucapkannya."
-                  aria-invalid={!!errors.text}
-                  disabled={busy}
-                  // What is heard rewrites the field as it is worked out.
-                  readOnly={listening}
-                  {...form.register("text")}
-                />
-                <FieldDescription
-                  id={`${id}-text-description`}
-                  className="flex justify-between gap-4"
-                >
-                  <span>Jeda itu wajar. Tidak ada batas waktu.</span>
-                  <span className="font-figure">
-                    {length}/{ANSWER_MAX_LENGTH}
-                  </span>
-                </FieldDescription>
-                <FieldError id={`${id}-text-error`} errors={[errors.text]} />
-              </Field>
+          </FieldGroup>
+        </form>
+      ) : null}
+      {lastSpokenSeconds > 0 && !stale ? (
+        <SpokenDuration seconds={lastSpokenSeconds} earlier />
+      ) : null}
+    </Panel>
+  );
 
-              <VoiceInput
-                transcriptionProvider={transcriptionProvider}
-                language={session.language}
-                disabled={busy}
-                read={() => form.getValues("text")}
-                write={(text) =>
-                  form.setValue("text", text, {
-                    shouldDirty: true,
-                    shouldValidate: form.formState.isSubmitted,
-                  })
-                }
-                onListening={setListening}
-                onSpoken={(seconds) =>
-                  setSpokenSeconds((total) => total + seconds)
-                }
-                // The interviewer's voice would be heard as part of the answer.
-                onStart={synthesis.cancel}
-              />
+  return (
+    <div className="flex flex-col gap-4">
+      <InterviewRoom
+        segmentInfo={
+          activeSegment
+            ? {
+                index: activeSegment.index,
+                total: activeSegment.total,
+                title: activeSegment.segment.title,
+              }
+            : null
+        }
+        timedMode={session.timedMode}
+        startedAt={session.startedAt}
+        interviewerQuestion={
+          streaming
+            ? reply.text || "…"
+            : (latestInterviewerTurn?.content ?? null)
+        }
+        isInterviewerSpeaking={neuralSpeaking}
+        isStreaming={streaming}
+        voiceAvailable={Boolean(speechProvider) || synthesis.available}
+        readAloud={readAloud}
+        onToggleReadAloud={() => {
+          if (readAloud) {
+            stopInterviewerVoice();
+          }
 
-              <div className="flex flex-wrap items-center gap-2 border-t pt-5">
-                {step.controlsLeft > 0
-                  ? CONTROL_KINDS.map((kind) => (
-                      <Button
-                        key={kind}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={busy || listening}
-                        onClick={() => send({ kind })}
-                      >
-                        {CONTROL_PHRASES[session.language][kind]}
-                      </Button>
-                    ))
-                  : null}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => setConfirmEnd(true)}
-                >
-                  Akhiri sesi
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={busy || listening}
-                  className="ml-auto"
-                >
-                  {sending ? "Mengirim…" : "Kirim jawaban"}
-                </Button>
-              </div>
-            </FieldGroup>
-          </form>
-        ) : null}
-        {lastSpokenSeconds > 0 && !stale ? (
-          <SpokenDuration seconds={lastSpokenSeconds} earlier />
-        ) : null}
-      </Panel>
+          setReadAloud(!readAloud);
+        }}
+        handsFree={handsFree}
+        onToggleHandsFree={() => setHandsFree((current) => !current)}
+        cameraActive={camera.active}
+        cameraStarting={camera.starting}
+        cameraError={camera.error}
+        cameraStream={camera.stream}
+        onToggleCamera={camera.toggle}
+        audioLevel={audioLevel}
+        listening={listening}
+        conversationPanel={conversation}
+        answerPanel={answerPanel}
+        scratchpad={scratchpad}
+        onScratchpadChange={setScratchpad}
+        scratchpadDisabled={busy || step.actor !== "candidate"}
+      />
 
       <AlertDialog open={confirmEnd} onOpenChange={setConfirmEnd}>
         <AlertDialogContent>
@@ -618,12 +793,14 @@ function SummaryArea({
   sessionId,
   status,
   summary,
+  initialShowReadinessSignal,
   onRequest,
   onChange,
 }: {
   sessionId: string;
   status: PracticeSessionStatus;
   summary: SummaryState;
+  initialShowReadinessSignal: boolean;
   onRequest: () => void;
   onChange: (view: Summary) => void;
 }) {
@@ -641,6 +818,7 @@ function SummaryArea({
       <SummaryView
         sessionId={sessionId}
         view={summary.view}
+        initialShowReadinessSignal={initialShowReadinessSignal}
         onChange={onChange}
       />
     );

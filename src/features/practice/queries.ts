@@ -7,6 +7,7 @@ import { db } from "@/db";
 import type { ApplicationStatus } from "@/db/schema/enum-values";
 import { getAiStatus } from "@/features/ai/queries";
 import { getApplicationOptions } from "@/features/applications/queries";
+import { getDocuments } from "@/features/documents/queries";
 import { getInterviews } from "@/features/interviews/queries";
 import { summarizeReadiness } from "@/features/questions/filter";
 import { getQuestions } from "@/features/questions/queries";
@@ -15,6 +16,8 @@ import { requireUser } from "@/lib/auth";
 import {
   describeSummary,
   findApplicationContext,
+  findApplicationCvId,
+  findDocumentContent,
   findPracticeQuestion,
   findSimulation,
   listSimulations,
@@ -22,7 +25,11 @@ import {
   type PracticeQuestion,
 } from "./data";
 import { groupSameQuestions } from "./same-question";
-import { type SimulationSettingsInput, storedSummarySchema } from "./schemas";
+import {
+  type SimulationSettingsInput,
+  storedBlueprintSchema,
+  storedSummarySchema,
+} from "./schemas";
 import {
   durationOf,
   effectiveStatus,
@@ -157,9 +164,13 @@ export async function getSimulation(sessionId: string) {
 
   const now = Date.now();
   const stored = storedSummarySchema.safeParse(session.summary);
-  const [application, summary] = await Promise.all([
+  const parsedBlueprint = storedBlueprintSchema.safeParse(session.blueprint);
+  const [application, document, summary] = await Promise.all([
     session.applicationId
       ? findApplicationContext(db, user.id, session.applicationId, now)
+      : null,
+    session.documentId
+      ? findDocumentContent(db, user.id, session.documentId)
       : null,
     stored.success ? describeSummary(db, user.id, stored.data.result) : null,
   ]);
@@ -172,6 +183,18 @@ export async function getSimulation(sessionId: string) {
     language: session.language,
     maxTurns: session.maxTurns,
     duration: durationOf(session.maxTurns),
+    targetRole: session.targetRole,
+    focusTopics: session.focusTopics,
+    timedMode: session.timedMode,
+    showReadinessSignal: session.showReadinessSignal,
+    blueprint: parsedBlueprint.success ? parsedBlueprint.data.result : null,
+    document: document
+      ? {
+          id: document.id,
+          label: document.label,
+          hasContent: Boolean(document.content?.trim()),
+        }
+      : null,
     startedAt: session.startedAt,
     // What is stored, and what it reads as now: a session in progress that
     // was left alone shows as abandoned but can still be ended for a summary.
@@ -185,8 +208,11 @@ export async function getSimulation(sessionId: string) {
             companyName: application.companyName,
           }
         : null,
-    turns: session.turns.flatMap(({ id, position, role, content }) =>
-      role === "system_event" ? [] : [{ id, position, role, content }],
+    turns: session.turns.flatMap(
+      ({ id, position, role, content, scratchpad }) =>
+        role === "system_event"
+          ? []
+          : [{ id, position, role, content, scratchpad }],
     ),
     summary,
   };
@@ -201,27 +227,70 @@ const DEFAULT_SETTINGS = {
 // What the settings form of a new simulation starts with. An application
 // named in the URL (so untrusted) fills in what it suggests; one that is not
 // the user's is ignored.
-export async function getSimulationSetup(applicationId?: string) {
+export async function getSimulationSetup(
+  applicationId?: string,
+  options?: { topics?: string; type?: string },
+) {
   const user = await requireUser();
-  const [applications, ai] = await Promise.all([
+  const [applications, allDocuments, ai] = await Promise.all([
     getApplicationOptions(),
+    getDocuments(),
     getAiStatus(),
   ]);
   const chosen = applications.find(({ id }) => id === applicationId);
+  const cvDocuments = allDocuments
+    .filter((doc) => doc.type === "cv" && !doc.isArchived)
+    .map((doc) => ({
+      id: doc.id,
+      label: doc.label,
+      hasContent: Boolean(doc.content?.trim()),
+    }));
 
   await connection();
 
-  const application = chosen
-    ? await findApplicationContext(db, user.id, chosen.id, Date.now())
+  const [application, applicationCvId] = chosen
+    ? await Promise.all([
+        findApplicationContext(db, user.id, chosen.id, Date.now()),
+        findApplicationCvId(db, user.id, chosen.id),
+      ])
+    : [null, null];
+
+  const suggested = application
+    ? suggestSettings(application)
+    : DEFAULT_SETTINGS;
+  const matchedCv = applicationCvId
+    ? cvDocuments.find((doc) => doc.id === applicationCvId)
     : null;
+  const validType =
+    options?.type &&
+    [
+      "hr_screening",
+      "behavioral",
+      "technical_backend",
+      "technical_general",
+      "system_design",
+      "system_design_light",
+      "case_study",
+      "cv_deep_dive",
+      "ai_builder",
+    ].includes(options.type)
+      ? (options.type as SimulationSettingsInput["interviewType"])
+      : null;
+
   const defaults: SimulationSettingsInput = {
     applicationId: application && chosen ? chosen.id : "",
-    ...(application ? suggestSettings(application) : DEFAULT_SETTINGS),
+    documentId: matchedCv ? matchedCv.id : "",
+    ...suggested,
+    interviewType: validType ?? suggested.interviewType,
     tone: "friendly",
     duration: "15",
+    targetRole: application ? application.position : "",
+    focusTopics: options?.topics?.trim() ?? "",
+    timedMode: false,
+    showReadinessSignal: false,
   };
 
-  return { aiReady: ai.ready, applications, defaults };
+  return { aiReady: ai.ready, applications, documents: cvDocuments, defaults };
 }
 
 // Whether the page of an application offers to practise for it: it is at the

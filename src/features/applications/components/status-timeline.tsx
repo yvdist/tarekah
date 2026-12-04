@@ -1,11 +1,14 @@
+import { DEFAULT_TIME_ZONE } from "@/lib/timezone";
 import { formatDateTime } from "../format";
 import type { ApplicationDetail } from "../queries";
 import { StatusBadge } from "./status-badge";
 
 export function StatusTimeline({
   events,
+  timeZone = DEFAULT_TIME_ZONE,
 }: {
   events: ApplicationDetail["statusEvents"];
+  timeZone?: string;
 }) {
   if (events.length === 0) {
     return (
@@ -36,7 +39,7 @@ export function StatusTimeline({
             dateTime={event.changedAt.toISOString()}
             className="font-figure text-xs text-muted-foreground"
           >
-            {formatDateTime(event.changedAt)}
+            {formatDateTime(event.changedAt, timeZone)}
           </time>
           {event.note ? <p className="text-sm">{event.note}</p> : null}
         </li>

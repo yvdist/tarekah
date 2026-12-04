@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getAiStatus } from "@/features/ai/queries";
 import { RandomQuestionButton } from "@/features/practice/components/random-question-button";
 import { SessionHistory } from "@/features/practice/components/session-history";
+import { StarterPackPicker } from "@/features/practice/components/starter-pack-picker";
 import { getPracticeQuestions } from "@/features/practice/queries";
 import { ReadinessSummaryLine } from "@/features/questions/components/readiness-summary";
 import {
@@ -96,14 +97,22 @@ async function PracticeList({
 
   if (total === 0) {
     return (
-      <EmptyState
-        title="Mulai dari satu pertanyaan"
-        description="Latihan memakai bank pertanyaanmu. Tulis satu pertanyaan yang paling kamu khawatirkan, lalu kembali ke sini."
-      >
-        <Link href="/questions" className={buttonVariants()}>
-          Buka bank pertanyaan
-        </Link>
-      </EmptyState>
+      <div className="flex flex-col gap-6">
+        <EmptyState
+          title="Mulai dari satu pertanyaan"
+          description="Latihan memakai bank pertanyaanmu. Tulis sendiri pertanyaan yang paling kamu khawatirkan, atau muat salah satu paket pemula di bawah."
+        >
+          <Link href="/questions" className={buttonVariants()}>
+            Buka bank pertanyaan
+          </Link>
+        </EmptyState>
+        <Panel
+          title="Paket pertanyaan pemula"
+          hint="Pilih satu paket agar bank pertanyaan langsung terisi"
+        >
+          <StarterPackPicker />
+        </Panel>
+      </div>
     );
   }
 

@@ -92,3 +92,14 @@ export function applicationBlock(application: ApplicationContext) {
 
   return [...lines, "</application>"].join("\n");
 }
+
+const RESUME_MAX = 6000;
+const SCRATCHPAD_PROMPT_MAX = 4000;
+
+export function resumeBlock(content: string) {
+  return `<resume>\n${escapeTags(clip(content, RESUME_MAX))}\n</resume>`;
+}
+
+export function scratchpadBlock(content: string) {
+  return `<scratchpad>\n${escapeTags(clip(content, SCRATCHPAD_PROMPT_MAX))}\n</scratchpad>`;
+}

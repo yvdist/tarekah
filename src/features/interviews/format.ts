@@ -1,19 +1,81 @@
-// Interview times are entered and shown in WIB, like every other timestamp in
-// the app.
-const WIB_OFFSET = "+07:00";
+import { DEFAULT_TIME_ZONE, resolveTimeZone } from "@/lib/timezone";
 
-const dateTimeLocalFormatter = new Intl.DateTimeFormat("sv-SE", {
-  dateStyle: "short",
-  timeStyle: "short",
-  timeZone: "Asia/Jakarta",
-});
+function dateTimeLocalFormatter(timeZone: string) {
+  return new Intl.DateTimeFormat("sv-SE", {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone: resolveTimeZone(timeZone),
+  });
+}
 
-// "YYYY-MM-DDTHH:mm" from a datetime-local input, read as WIB.
-export function parseDateTimeLocal(value: string) {
-  return new Date(`${value}:00${WIB_OFFSET}`);
+function partsInZone(date: Date, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((part) => part.type === type)?.value ?? 0);
+
+  return Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour"),
+    get("minute"),
+    get("second"),
+  );
+}
+
+// "YYYY-MM-DDTHH:mm" from a datetime-local input, read in the given IANA zone.
+export function parseDateTimeLocal(
+  value: string,
+  timeZone: string = DEFAULT_TIME_ZONE,
+) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
+
+  if (!match) {
+    return new Date(Number.NaN);
+  }
+
+  const [, y, m, d, hh, mm] = match;
+  const year = Number(y);
+  const month = Number(m);
+  const day = Number(d);
+  const hour = Number(hh);
+  const minute = Number(mm);
+
+  const probe = new Date(Date.UTC(year, month - 1, day, hour, minute, 0));
+
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day ||
+    probe.getUTCHours() !== hour ||
+    probe.getUTCMinutes() !== minute
+  ) {
+    return new Date(Number.NaN);
+  }
+
+  const safeTz = resolveTimeZone(timeZone);
+  const targetUtc = probe.getTime();
+  const offset = partsInZone(probe, safeTz) - targetUtc;
+  const candidate = new Date(targetUtc - offset);
+  const refineOffset = partsInZone(candidate, safeTz) - targetUtc;
+
+  return new Date(candidate.getTime() - refineOffset);
 }
 
 // The inverse, for the default value of a datetime-local input.
-export function toDateTimeLocalValue(value: Date) {
-  return dateTimeLocalFormatter.format(value).replace(" ", "T");
+export function toDateTimeLocalValue(
+  value: Date,
+  timeZone: string = DEFAULT_TIME_ZONE,
+) {
+  return dateTimeLocalFormatter(timeZone).format(value).replace(" ", "T");
 }

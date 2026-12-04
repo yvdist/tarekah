@@ -12,6 +12,7 @@ import {
 } from "@/db/schema";
 import { getFollowUpSettings } from "@/features/settings/queries";
 import { requireUser } from "@/lib/auth";
+import { storedCvAnalysisSchema } from "./cv-match";
 import { getFollowUpState, type FollowUpState } from "./follow-up";
 import { applicationIdSchema } from "./schemas";
 
@@ -217,14 +218,18 @@ async function listExportRowsByUserId(userId: string) {
 
 async function findApplicationByUserId(userId: string, id: string) {
   "use cache";
-  cacheTag(`applications:${userId}`);
+  cacheTag(`applications:${userId}`, `documents:${userId}`);
   cacheLife("hours");
 
   const [application] = await db
     .select({
       ...getTableColumns(applications),
       companyName: companies.name,
-      cvDocument: { label: cvDocuments.label, url: cvDocuments.url },
+      cvDocument: {
+        label: cvDocuments.label,
+        url: cvDocuments.url,
+        content: cvDocuments.content,
+      },
       coverLetterDocument: {
         label: coverLetterDocuments.label,
         url: coverLetterDocuments.url,
@@ -279,7 +284,22 @@ async function findApplicationByUserId(userId: string, id: string) {
       desc(applicationStatusEvents.createdAt),
     );
 
-  return { ...application, statusEvents };
+  const parsedCvAnalysis = storedCvAnalysisSchema.safeParse(
+    application.cvAnalysis,
+  );
+
+  return {
+    ...application,
+    cvDocument: application.cvDocument
+      ? {
+          label: application.cvDocument.label,
+          url: application.cvDocument.url,
+          hasContent: Boolean(application.cvDocument.content?.trim()),
+        }
+      : null,
+    parsedCvAnalysis: parsedCvAnalysis.success ? parsedCvAnalysis.data : null,
+    statusEvents,
+  };
 }
 
 async function listCompanyNamesByUserId(userId: string) {

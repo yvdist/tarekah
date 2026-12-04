@@ -4,6 +4,7 @@ import { Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { DeleteButton } from "@/components/delete-button";
 import { Button } from "@/components/ui/button";
+import { DEFAULT_TIME_ZONE } from "@/lib/timezone";
 import { deleteInterview } from "../actions";
 import { toDateTimeLocalValue } from "../format";
 import { INTERVIEW_STAGE_LABELS } from "../labels";
@@ -12,8 +13,10 @@ import { InterviewFormDialog } from "./interview-form-dialog";
 
 export function AddInterviewButton({
   applicationId,
+  timeZone = DEFAULT_TIME_ZONE,
 }: {
   applicationId: string;
+  timeZone?: string;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -25,6 +28,7 @@ export function AddInterviewButton({
       </Button>
       <InterviewFormDialog
         applicationId={applicationId}
+        timeZone={timeZone}
         open={open}
         onOpenChange={setOpen}
       />
@@ -34,8 +38,10 @@ export function AddInterviewButton({
 
 export function InterviewRowActions({
   interview,
+  timeZone = DEFAULT_TIME_ZONE,
 }: {
   interview: InterviewListItem;
+  timeZone?: string;
 }) {
   const [editOpen, setEditOpen] = useState(false);
   const name = `interview ${INTERVIEW_STAGE_LABELS[interview.stage]}`;
@@ -60,8 +66,9 @@ export function InterviewRowActions({
       <InterviewFormDialog
         applicationId={interview.applicationId}
         interviewId={interview.id}
+        timeZone={timeZone}
         defaultValues={{
-          scheduledAt: toDateTimeLocalValue(interview.scheduledAt),
+          scheduledAt: toDateTimeLocalValue(interview.scheduledAt, timeZone),
           stage: interview.stage,
           interviewers: interview.interviewers ?? "",
           // The editor always shows at least one row.

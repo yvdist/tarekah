@@ -25,6 +25,8 @@ const PAGES = [
 const PUBLIC_PAGES = [
   { path: "/", heading: "Setiap lamaran" },
   { path: "/login", heading: "Masuk" },
+  { path: "/privacy", heading: "Kebijakan privasi" },
+  { path: "/terms", heading: "Ketentuan layanan" },
 ];
 
 const PUBLIC_VIEWPORTS = [

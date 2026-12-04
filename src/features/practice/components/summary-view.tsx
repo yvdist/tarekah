@@ -1,8 +1,9 @@
 "use client";
 
-import { BookOpen, Check, PenLine } from "lucide-react";
+import { BookOpen, Check, Eye, EyeOff, PenLine } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -16,7 +17,12 @@ import { StoryForm } from "@/features/stories/components/story-form";
 import { useOpenKey } from "@/hooks/use-open-key";
 import { applyStorySuggestion, saveSessionQuestions } from "../actions";
 import type { SummaryView as Summary } from "../data";
-import { FEEDBACK_ASPECT_LABELS } from "../labels";
+import {
+  FEEDBACK_ASPECT_LABELS,
+  READINESS_SIGNAL_LABELS,
+  RUBRIC_DIMENSION_LABELS,
+  RUBRIC_RATING_LABELS,
+} from "../labels";
 
 const HEADING_CLASS = "text-xs text-muted-foreground";
 
@@ -26,15 +32,98 @@ const HEADING_CLASS = "text-xs text-muted-foreground";
 export function SummaryView({
   sessionId,
   view,
+  initialShowReadinessSignal = false,
   onChange,
 }: {
   sessionId: string;
   view: Summary;
+  initialShowReadinessSignal?: boolean;
   // The bank changed: the same summary, with what is saved and linked now.
   onChange: (view: Summary) => void;
 }) {
+  const [showSignal, setShowSignal] = useState(initialShowReadinessSignal);
+
   return (
     <div className="flex flex-col gap-6 text-sm">
+      {view.readinessSignal ? (
+        <section className="flex flex-col gap-2 rounded-md border bg-muted/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className={HEADING_CLASS}>Sinyal kesiapan</h3>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowSignal((current) => !current)}
+            >
+              {showSignal ? <EyeOff /> : <Eye />}
+              {showSignal
+                ? "Sembunyikan sinyal kesiapan"
+                : "Tampilkan sinyal kesiapan"}
+            </Button>
+          </div>
+          {showSignal ? (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary">
+                  {READINESS_SIGNAL_LABELS[view.readinessSignal]}
+                </Badge>
+              </div>
+              {view.readinessNote ? (
+                <p className="text-muted-foreground">{view.readinessNote}</p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Disembunyikan secara bawaan. Klik tombol di kanan jika kamu ingin
+              melihat perkiraan sinyal kesiapan untuk posisi ini.
+            </p>
+          )}
+        </section>
+      ) : null}
+
+      {view.rubric.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <h3 className={HEADING_CLASS}>Rubrik evaluasi</h3>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {view.rubric.map((item) => (
+              <li
+                key={item.dimension}
+                className="flex flex-col gap-1.5 rounded-md border p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">
+                    {RUBRIC_DIMENSION_LABELS[item.dimension]}
+                  </span>
+                  <Badge
+                    variant={
+                      item.rating === "strong"
+                        ? "default"
+                        : item.rating === "solid"
+                          ? "secondary"
+                          : "outline"
+                    }
+                  >
+                    {RUBRIC_RATING_LABELS[item.rating]}
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">{item.evidence}</p>
+                <p className="text-xs">{item.nextStep}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {view.blindSpots.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <h3 className={HEADING_CLASS}>Area yang belum sempat terbukti</h3>
+          <ul className="flex list-disc flex-col gap-1.5 pl-5">
+            {view.blindSpots.map((spot) => (
+              <li key={spot}>{spot}</li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {view.overallStrengths.length > 0 ? (
         <section className="flex flex-col gap-2">
           <h3 className={HEADING_CLASS}>Yang sudah kuat</h3>

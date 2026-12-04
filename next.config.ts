@@ -10,9 +10,9 @@ const nextConfig: NextConfig = {
   logging: { serverFunctions: false },
   experimental: {
     serverActions: {
-      // A recorded answer is sent to a Server Action to be transcribed: up to
-      // RECORDING_MAX_BYTES (1.5 MB) of audio, over the default of 1 MB.
-      bodySizeLimit: "2mb",
+      // A recorded answer or PDF upload is sent to a Server Action: up to
+      // 3 MB of PDF plus FormData overhead, over the default of 1 MB.
+      bodySizeLimit: "4mb",
     },
   },
   turbopack: {

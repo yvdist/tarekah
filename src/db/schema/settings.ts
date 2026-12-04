@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, integer, pgTable, text } from "drizzle-orm/pg-core";
+import { check, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { users } from "./auth";
 import { createdAt, updatedAt } from "./columns";
 import { aiProvider } from "./enums";
@@ -16,6 +16,8 @@ export const userSettings = pgTable(
     ghostedAfterDays: integer().notNull().default(21),
     // Which of the user's saved keys practice feedback uses; null without one.
     activeAiProvider: aiProvider(),
+    timeZone: text(),
+    onboardingDismissedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

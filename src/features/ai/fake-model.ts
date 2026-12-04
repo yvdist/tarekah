@@ -1,5 +1,9 @@
 import { simulateReadableStream } from "ai";
-import { MockLanguageModelV4, MockTranscriptionModelV4 } from "ai/test";
+import {
+  MockLanguageModelV4,
+  MockSpeechModelV4,
+  MockTranscriptionModelV4,
+} from "ai/test";
 
 // Stands in for a provider when AI_FAKE_PROVIDER=1, which only the end-to-end
 // tests set: they cannot call a real API. It answers a structured-output call
@@ -58,6 +62,43 @@ export const FAKE_SUMMARY = {
         "Tulis satu cerita tentang hasil kerja yang paling kamu banggakan.",
     },
   ],
+  rubric: [
+    {
+      dimension: "communication",
+      rating: "solid",
+      evidence: "Penjelasan awal sudah jelas dan runtut.",
+      nextStep: "Ringkas konteks awal agar langsung ke inti kontribusi.",
+    },
+    {
+      dimension: "structure_star",
+      rating: "needs_work",
+      evidence: "Bagian hasil terukur belum disebutkan di akhir cerita.",
+      nextStep: "Tutup setiap cerita dengan dampak atau metrik nyata.",
+    },
+  ],
+  blindSpots: [
+    "Belum membahas bagaimana menangani kegagalan atau rollback di produksi.",
+  ],
+  readinessSignal: "borderline",
+  readinessNote:
+    "Alur cerita sudah baik, tinggal menambahkan metrik hasil agar lebih meyakinkan.",
+};
+
+export const FAKE_BLUEPRINT = {
+  segments: [
+    {
+      title: "Pembukaan & Latar Belakang",
+      objective: "Memahami peran terkini dan motivasi kandidat.",
+      targetTurns: 2,
+      resumeProbes: [],
+    },
+    {
+      title: "Pendalaman Proyek",
+      objective: "Menggali keputusan teknis dan dampak nyata.",
+      targetTurns: 3,
+      resumeProbes: [],
+    },
+  ],
 };
 
 // What the interviewer says in a simulation, one line per turn. The line is
@@ -81,9 +122,41 @@ const FAKE_USAGE = {
   outputTokens: { total: 1, text: 1, reasoning: undefined },
 };
 
-// The two structured calls are told apart by the shape they ask for.
+export const FAKE_PARSED_JOB = {
+  companyName: "Arunika Labs",
+  position: "Backend Engineer",
+  location: "Jakarta / Remote",
+  workType: "remote" as const,
+  salaryMin: 18_000_000,
+  salaryMax: 24_000_000,
+  source: "linkedin" as const,
+  cleanedJobDescription: "Merancang API dan mengelola database PostgreSQL.",
+};
+
+export const FAKE_CV_MATCH = {
+  alignedPoints: ["Pengalaman PostgreSQL selaras dengan kebutuhan tim."],
+  gaps: [
+    {
+      topic: "Observability",
+      detail: "Belum menyebut metrik atau distributed tracing di CV.",
+    },
+  ],
+  cvRefinements: ["Tambahkan dampak latensi dari optimasi query yang dibuat."],
+  recommendedInterviewTopics: "Observability, optimasi query PostgreSQL",
+};
+
+// The structured calls are told apart by the shape they ask for.
 const asksForSummary = (schema: unknown) =>
   JSON.stringify(schema ?? {}).includes('"overallStrengths"');
+
+const asksForBlueprint = (schema: unknown) =>
+  JSON.stringify(schema ?? {}).includes('"segments"');
+
+const asksForParsedJob = (schema: unknown) =>
+  JSON.stringify(schema ?? {}).includes('"cleanedJobDescription"');
+
+const asksForCvMatch = (schema: unknown) =>
+  JSON.stringify(schema ?? {}).includes('"alignedPoints"');
 
 // Long enough between words for a test to see the text arrive in pieces.
 const FAKE_WORD_DELAY_MS = 20;
@@ -127,9 +200,15 @@ export function createFakeModel(modelId: string) {
           text:
             responseFormat?.type === "json"
               ? JSON.stringify(
-                  asksForSummary(responseFormat.schema)
-                    ? FAKE_SUMMARY
-                    : FAKE_FEEDBACK,
+                  asksForBlueprint(responseFormat.schema)
+                    ? FAKE_BLUEPRINT
+                    : asksForSummary(responseFormat.schema)
+                      ? FAKE_SUMMARY
+                      : asksForParsedJob(responseFormat.schema)
+                        ? FAKE_PARSED_JOB
+                        : asksForCvMatch(responseFormat.schema)
+                          ? FAKE_CV_MATCH
+                          : FAKE_FEEDBACK,
                 )
               : "ok",
         },
@@ -154,6 +233,18 @@ export function createFakeTranscriptionModel(modelId: string) {
       segments: [],
       language: undefined,
       durationInSeconds: undefined,
+      warnings: [],
+      response: { timestamp: new Date(), modelId },
+    }),
+  });
+}
+
+export function createFakeSpeechModel(modelId: string) {
+  return new MockSpeechModelV4({
+    provider: "fake",
+    modelId,
+    doGenerate: async () => ({
+      audio: new Uint8Array([0x49, 0x44, 0x33]),
       warnings: [],
       response: { timestamp: new Date(), modelId },
     }),

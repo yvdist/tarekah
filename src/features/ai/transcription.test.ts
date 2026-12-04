@@ -6,9 +6,10 @@ import {
 } from "./transcription";
 
 describe("TRANSCRIPTION_MODELS", () => {
-  it("names a model for the two providers that have one", () => {
+  it("names a model for the providers that have one", () => {
     expect(Object.keys(TRANSCRIPTION_MODELS).sort()).toEqual([
       "google",
+      "groq",
       "openai",
     ]);
   });
@@ -27,10 +28,13 @@ describe("pickTranscriptionProvider", () => {
     );
   });
 
-  it("prefers Google among the keys that are not active", () => {
+  it("prefers Google among the keys that are not active, then Groq", () => {
     expect(
       pickTranscriptionProvider("anthropic", ["anthropic", "openai", "google"]),
     ).toBe("google");
+    expect(
+      pickTranscriptionProvider("anthropic", ["anthropic", "openai", "groq"]),
+    ).toBe("groq");
   });
 
   it("is null when no saved key can transcribe", () => {

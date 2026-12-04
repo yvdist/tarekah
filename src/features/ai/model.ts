@@ -2,13 +2,20 @@ import "server-only";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createDeepSeek } from "@ai-sdk/deepseek";
 import { createGoogle } from "@ai-sdk/google";
+import { createGroq } from "@ai-sdk/groq";
 import { createOpenAI } from "@ai-sdk/openai";
-import type { LanguageModel, TranscriptionModel } from "ai";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import type { LanguageModel, SpeechModel, TranscriptionModel } from "ai";
 import type { AiProvider } from "@/db/schema/enum-values";
 import type { Database } from "@/features/questions/data";
-import { env } from "@/lib/env";
+import { env, siteUrl } from "@/lib/env";
 import { decryptKey, parseEncryptionSecret } from "./crypto";
 import { findAiSummary, findEncryptedCredential } from "./data";
+import {
+  pickSpeechProvider,
+  SPEECH_MODELS,
+  type SpeechProvider,
+} from "./speech";
 import {
   pickTranscriptionProvider,
   TRANSCRIPTION_MODELS,
@@ -28,6 +35,12 @@ export type ResolvedTranscriptionModel = {
   model: TranscriptionModel;
 };
 
+export type ResolvedSpeechModel = {
+  provider: SpeechProvider;
+  modelId: string;
+  model: SpeechModel;
+};
+
 const FACTORIES: Record<
   AiProvider,
   (apiKey: string, modelId: string) => LanguageModel
@@ -36,6 +49,17 @@ const FACTORIES: Record<
   openai: (apiKey, modelId) => createOpenAI({ apiKey })(modelId),
   google: (apiKey, modelId) => createGoogle({ apiKey })(modelId),
   deepseek: (apiKey, modelId) => createDeepSeek({ apiKey })(modelId),
+  openrouter: (apiKey, modelId) =>
+    createOpenAICompatible({
+      name: "openrouter",
+      baseURL: "https://openrouter.ai/api/v1",
+      apiKey,
+      headers: {
+        "HTTP-Referer": siteUrl,
+        "X-Title": "Tarekah",
+      },
+    })(modelId),
+  groq: (apiKey, modelId) => createGroq({ apiKey })(modelId),
 };
 
 const TRANSCRIPTION_FACTORIES: Record<
@@ -44,7 +68,17 @@ const TRANSCRIPTION_FACTORIES: Record<
 > = {
   google: (apiKey, modelId) =>
     createGoogle({ apiKey, fetch: withoutStorage }).transcription(modelId),
+  groq: (apiKey, modelId) => createGroq({ apiKey }).transcription(modelId),
   openai: (apiKey, modelId) => createOpenAI({ apiKey }).transcription(modelId),
+};
+
+const SPEECH_FACTORIES: Record<
+  SpeechProvider,
+  (apiKey: string, modelId: string) => SpeechModel
+> = {
+  openai: (apiKey, modelId) => createOpenAI({ apiKey }).speech(modelId),
+  google: (apiKey, modelId) =>
+    createGoogle({ apiKey, fetch: withoutStorage }).speech(modelId),
 };
 
 // One saved key, opened: the named provider's, or the active one's. This is
@@ -130,5 +164,35 @@ export async function getTranscriptionModelForUser(
     provider,
     modelId,
     model: TRANSCRIPTION_FACTORIES[provider](credential.apiKey, modelId),
+  };
+}
+
+export async function getSpeechModelForUser(
+  db: Database,
+  userId: string,
+): Promise<ResolvedSpeechModel | null> {
+  const { activeProvider, credentials } = await findAiSummary(db, userId);
+  const provider = pickSpeechProvider(
+    activeProvider,
+    credentials.map((credential) => credential.provider),
+  );
+  const credential = provider && (await openCredential(db, userId, provider));
+
+  if (!provider || !credential) {
+    return null;
+  }
+
+  const modelId = SPEECH_MODELS[provider];
+
+  if (env.AI_FAKE_PROVIDER) {
+    const { createFakeSpeechModel } = await import("./fake-model");
+
+    return { provider, modelId, model: createFakeSpeechModel(modelId) };
+  }
+
+  return {
+    provider,
+    modelId,
+    model: SPEECH_FACTORIES[provider](credential.apiKey, modelId),
   };
 }

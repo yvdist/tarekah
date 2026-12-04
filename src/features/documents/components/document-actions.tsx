@@ -96,6 +96,7 @@ export function DocumentRowActions({
           label: document.label,
           url: document.url ?? "",
           notes: document.notes ?? "",
+          content: document.content ?? "",
         }}
         open={editOpen}
         onOpenChange={setEditOpen}

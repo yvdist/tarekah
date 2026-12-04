@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { parseEncryptionSecret } from "./crypto";
 import { findAiSummary } from "./data";
+import { pickSpeechProvider } from "./speech";
 import { pickTranscriptionProvider } from "./transcription";
 
 // The AI panel of the settings page: which keys are saved (provider, model and
@@ -28,6 +29,12 @@ export async function getAiStatus() {
     ready: activeProvider !== null && serverReady,
     transcriptionProvider: serverReady
       ? pickTranscriptionProvider(
+          activeProvider,
+          credentials.map((credential) => credential.provider),
+        )
+      : null,
+    speechProvider: serverReady
+      ? pickSpeechProvider(
           activeProvider,
           credentials.map((credential) => credential.provider),
         )

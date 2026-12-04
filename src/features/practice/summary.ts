@@ -7,7 +7,11 @@ import {
   type SimulationSummaryContext,
 } from "./prompts/simulation-summary";
 import { normalizeQuestionText } from "./same-question";
-import { type SimulationSummary, simulationSummarySchema } from "./schemas";
+import {
+  type RubricDimension,
+  type SimulationSummary,
+  simulationSummarySchema,
+} from "./schemas";
 
 // Shorter than the page's maxDuration. A summary has a note per question, so
 // it takes longer to write than the feedback on one answer.
@@ -17,6 +21,8 @@ const SUMMARY_MAX_OUTPUT_TOKENS = 8000;
 
 const MAX_STRENGTHS = 4;
 
+const MAX_RUBRIC = 5;
+const MAX_BLIND_SPOTS = 4;
 // More than three things to work on is a list nobody acts on.
 export const MAX_FOCUS_AREAS = 3;
 
@@ -67,6 +73,7 @@ export function tidySummary(
   storyIds: ReadonlyArray<string>,
 ): SimulationSummary {
   const seen = new Set<string>();
+  const seenDimensions = new Set<RubricDimension>();
 
   return {
     overallStrengths: summary.overallStrengths
@@ -110,5 +117,31 @@ export function tidySummary(
         ({ question, suggestion }) => question !== "" && suggestion !== "",
       )
       .slice(0, MAX_QUESTIONS),
+    rubric: summary.rubric
+      .map((item) => ({
+        dimension: item.dimension,
+        rating: item.rating,
+        evidence: item.evidence.trim(),
+        nextStep: item.nextStep.trim(),
+      }))
+      .filter((item) => {
+        if (
+          item.evidence === "" ||
+          item.nextStep === "" ||
+          seenDimensions.has(item.dimension)
+        ) {
+          return false;
+        }
+
+        seenDimensions.add(item.dimension);
+        return true;
+      })
+      .slice(0, MAX_RUBRIC),
+    blindSpots: summary.blindSpots
+      .map((spot) => spot.trim())
+      .filter((spot) => spot !== "")
+      .slice(0, MAX_BLIND_SPOTS),
+    readinessSignal: summary.readinessSignal,
+    readinessNote: summary.readinessNote.trim(),
   };
 }

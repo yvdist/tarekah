@@ -16,6 +16,10 @@ export const JOB_SOURCES = [
   "glints",
   "kalibrr",
   "jobstreet",
+  "wellfound",
+  "mercor",
+  "company_site",
+  "remote_board",
   "referral",
   "other",
 ] as const;
@@ -53,7 +57,11 @@ export const COMPETENCIES = [
 export const QUESTION_CATEGORIES = [
   "behavioral",
   "technical_backend",
+  "technical_frontend",
   "system_design",
+  "product_design",
+  "data_analytics",
+  "general_technical",
   "ai_llm",
   "hr_general",
   "other",
@@ -71,6 +79,8 @@ export const AI_PROVIDERS = [
   "openai",
   "google",
   "deepseek",
+  "openrouter",
+  "groq",
 ] as const;
 
 // A drill is one question and one answer; a simulation is a conversation.
@@ -82,11 +92,21 @@ export const PRACTICE_INTERVIEW_TYPES = [
   "hr_screening",
   "behavioral",
   "technical_backend",
+  "technical_general",
+  "system_design",
   "system_design_light",
+  "case_study",
+  "cv_deep_dive",
   "ai_builder",
 ] as const;
 
-export const PRACTICE_LEVELS = ["mid", "senior"] as const;
+export const PRACTICE_LEVELS = [
+  "entry",
+  "junior",
+  "mid",
+  "senior",
+  "lead_staff",
+] as const;
 
 export const PRACTICE_LANGUAGES = ["id", "en"] as const;
 

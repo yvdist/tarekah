@@ -1,14 +1,22 @@
+import {
+  DEFAULT_TIME_ZONE,
+  resolveTimeZone,
+  shortTimeZoneLabel,
+} from "@/lib/timezone";
+
 // Fixed locale and time zone so server and client render the same text.
 const dateFormatter = new Intl.DateTimeFormat("id-ID", {
   dateStyle: "medium",
   timeZone: "UTC",
 });
 
-const dateTimeFormatter = new Intl.DateTimeFormat("id-ID", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Asia/Jakarta",
-});
+function dateTimeFormatter(timeZone: string) {
+  return new Intl.DateTimeFormat("id-ID", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: resolveTimeZone(timeZone),
+  });
+}
 
 const numberFormatter = new Intl.NumberFormat("id-ID");
 
@@ -17,8 +25,13 @@ export function formatDate(value: string | null) {
   return value ? dateFormatter.format(new Date(`${value}T00:00:00Z`)) : "—";
 }
 
-export function formatDateTime(value: Date) {
-  return `${dateTimeFormatter.format(value)} WIB`;
+export function formatDateTime(
+  value: Date,
+  timeZone: string = DEFAULT_TIME_ZONE,
+) {
+  const safeTz = resolveTimeZone(timeZone);
+
+  return `${dateTimeFormatter(safeTz).format(value)} ${shortTimeZoneLabel(safeTz, value)}`;
 }
 
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
