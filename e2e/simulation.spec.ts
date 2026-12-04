@@ -111,6 +111,8 @@ test("runs a simulation for an application and saves its questions", async ({
   const conversation = page.getByRole("list", { name: "Percakapan" });
   const progress = panel(page, "Percakapan");
 
+  await page.getByRole("button", { name: /^Percakapan/ }).click();
+
   // Nothing is asked of the provider until the user says so.
   await expect(
     page.getByText("Belum ada yang diucapkan di sesi ini."),
@@ -155,6 +157,7 @@ test("runs a simulation for an application and saves its questions", async ({
 
   // Everything said so far is saved: a reload shows the same session.
   await page.reload();
+  await page.getByRole("button", { name: /^Percakapan/ }).click();
   await expect(conversation.getByText(OPENING)).toBeVisible();
   await expect(conversation.getByText(THIRD)).toBeVisible();
   await expect(conversation.getByRole("listitem")).toHaveCount(5);
@@ -289,6 +292,7 @@ test("closes a session that was left alone and still summarizes it", async ({
 
   const conversation = page.getByRole("list", { name: "Percakapan" });
 
+  await page.getByRole("button", { name: /^Percakapan/ }).click();
   await page.getByRole("button", { name: "Mulai interview" }).click();
   await expect(conversation.getByText(OPENING)).toBeVisible();
   await page.getByLabel("Jawabanmu", { exact: true }).fill("Jawaban pertama.");
@@ -300,6 +304,7 @@ test("closes a session that was left alone and still summarizes it", async ({
 
   await agePracticeSessions(E2E_USER.email, 7);
   await page.reload();
+  await page.getByRole("button", { name: /^Percakapan/ }).click();
 
   await expect(page.getByRole("main")).toContainText("Tidak dilanjutkan");
   await expect(
