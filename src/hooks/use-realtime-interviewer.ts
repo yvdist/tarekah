@@ -12,6 +12,8 @@ import type {
   RealtimeProvider,
   RealtimeSessionBootstrap,
 } from "@/features/ai/realtime";
+import type { SpeechViseme } from "@/features/practice/avatar";
+import { sampleAnalyserSpeech } from "./use-interviewer-audio";
 
 export type RealtimeConnectionStatus =
   "idle" | "connecting" | "connected" | "error";
@@ -42,6 +44,8 @@ export function useRealtimeInterviewer({
   const [provider, setProvider] = useState<RealtimeProvider | null>(null);
   const [muted, setMuted] = useState(false);
   const [aiSpeaking, setAiSpeaking] = useState(false);
+  const [aiAudioLevel, setAiAudioLevel] = useState(0);
+  const [aiViseme, setAiViseme] = useState<SpeechViseme>("closed");
   const [userSpeaking, setUserSpeaking] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
   const [liveInterviewerText, setLiveInterviewerText] = useState("");
@@ -71,6 +75,9 @@ export function useRealtimeInterviewer({
   const captureCtxRef = useRef<AudioContext | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const playbackCtxRef = useRef<AudioContext | null>(null);
+  const playbackAnalyserRef = useRef<AnalyserNode | null>(null);
+  const playbackRafRef = useRef<number | null>(null);
+  const playbackLevelRef = useRef(0);
   const nextPlaybackTimeRef = useRef(0);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
 
@@ -83,6 +90,11 @@ export function useRealtimeInterviewer({
   const intentionalCloseRef = useRef(false);
 
   const stopPlayback = useCallback(() => {
+    if (playbackRafRef.current !== null) {
+      cancelAnimationFrame(playbackRafRef.current);
+      playbackRafRef.current = null;
+    }
+
     for (const source of activeSourcesRef.current) {
       try {
         source.stop();
@@ -94,6 +106,9 @@ export function useRealtimeInterviewer({
     if (playbackCtxRef.current) {
       nextPlaybackTimeRef.current = playbackCtxRef.current.currentTime;
     }
+    playbackLevelRef.current = 0;
+    setAiAudioLevel(0);
+    setAiViseme("closed");
     setAiSpeaking(false);
   }, []);
 
@@ -145,6 +160,7 @@ export function useRealtimeInterviewer({
     if (playbackCtxRef.current) {
       void playbackCtxRef.current.close().catch(() => {});
       playbackCtxRef.current = null;
+      playbackAnalyserRef.current = null;
     }
 
     if (micStreamRef.current) {
@@ -205,6 +221,39 @@ export function useRealtimeInterviewer({
     }
   }, []);
 
+  const startPlaybackTelemetry = useCallback(() => {
+    if (playbackRafRef.current !== null || !playbackAnalyserRef.current) {
+      return;
+    }
+
+    const analyser = playbackAnalyserRef.current;
+    const timeData = new Uint8Array(analyser.frequencyBinCount);
+    const freqData = new Uint8Array(analyser.frequencyBinCount);
+
+    const tick = () => {
+      if (activeSourcesRef.current.size === 0 || !playbackAnalyserRef.current) {
+        playbackRafRef.current = null;
+        playbackLevelRef.current = 0;
+        setAiAudioLevel(0);
+        setAiViseme("closed");
+        return;
+      }
+
+      const next = sampleAnalyserSpeech(
+        analyser,
+        timeData,
+        freqData,
+        playbackLevelRef.current,
+      );
+      playbackLevelRef.current = next.level;
+      setAiAudioLevel(next.level);
+      setAiViseme(next.viseme);
+      playbackRafRef.current = requestAnimationFrame(tick);
+    };
+
+    playbackRafRef.current = requestAnimationFrame(tick);
+  }, []);
+
   const scheduleAudioChunk = useCallback(
     (base64Audio: string, sampleRate: number) => {
       let ctx = playbackCtxRef.current;
@@ -212,6 +261,15 @@ export function useRealtimeInterviewer({
         ctx = new AudioContext({ sampleRate });
         playbackCtxRef.current = ctx;
         nextPlaybackTimeRef.current = ctx.currentTime;
+      }
+
+      let analyser = playbackAnalyserRef.current;
+      if (!analyser) {
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.65;
+        analyser.connect(ctx.destination);
+        playbackAnalyserRef.current = analyser;
       }
 
       if (ctx.state === "suspended") {
@@ -228,7 +286,7 @@ export function useRealtimeInterviewer({
 
       const source = ctx.createBufferSource();
       source.buffer = buffer;
-      source.connect(ctx.destination);
+      source.connect(analyser);
 
       const startAt = Math.max(ctx.currentTime, nextPlaybackTimeRef.current);
       source.start(startAt);
@@ -236,15 +294,23 @@ export function useRealtimeInterviewer({
 
       activeSourcesRef.current.add(source);
       setAiSpeaking(true);
+      startPlaybackTelemetry();
 
       source.onended = () => {
         activeSourcesRef.current.delete(source);
         if (activeSourcesRef.current.size === 0) {
+          if (playbackRafRef.current !== null) {
+            cancelAnimationFrame(playbackRafRef.current);
+            playbackRafRef.current = null;
+          }
+          playbackLevelRef.current = 0;
+          setAiAudioLevel(0);
+          setAiViseme("closed");
           setAiSpeaking(false);
         }
       };
     },
-    [],
+    [startPlaybackTelemetry],
   );
 
   const connect = useCallback(
@@ -573,6 +639,8 @@ export function useRealtimeInterviewer({
     provider,
     muted,
     aiSpeaking,
+    aiAudioLevel,
+    aiViseme,
     userSpeaking,
     audioLevel,
     liveInterviewerText,

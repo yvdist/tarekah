@@ -1,29 +1,21 @@
 "use client";
 
-import {
-  Camera,
-  CameraOff,
-  Clock,
-  Code2,
-  MessageSquare,
-  Mic,
-  MicOff,
-  Radio,
-  Sparkles,
-  Volume2,
-  VolumeX,
-} from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
-import { MegaMendung } from "@/components/brand/mega-mendung";
+import { Clock, Code2, MessageSquare, Radio, Sparkles } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { Panel } from "@/components/panel";
 import { Button } from "@/components/ui/button";
-import {
-  REALTIME_PROVIDER_LABELS,
-  type RealtimeProvider,
-} from "@/features/ai/realtime";
+import type { RealtimeProvider } from "@/features/ai/realtime";
 import type { RealtimeConnectionStatus } from "@/hooks/use-realtime-interviewer";
 import { cn } from "@/lib/utils";
+import {
+  INTERVIEWER_PERSONAS,
+  type InterviewerActivityState,
+  type InterviewerPersona,
+  type InterviewerVisualMode,
+  type SpeechViseme,
+} from "../avatar";
 import { SCRATCHPAD_MAX_LENGTH } from "../schemas";
+import { InterviewerStage } from "./interviewer-stage";
 
 const SCRATCHPAD_MODES = [
   { value: "notes", label: "Catatan" },
@@ -70,6 +62,19 @@ export function InterviewRoom({
   onToggleRealtimeMute,
   onInterruptRealtime,
   onSendScratchpadToRealtime,
+  persona = INTERVIEWER_PERSONAS.rani,
+  activity = "idle",
+  visualMode = "character",
+  onToggleVisualMode,
+  viseme = "closed",
+  speechLevel = 0,
+  candidateLevel = audioLevel,
+  hideCaptions = false,
+  onToggleHideCaptions,
+  preStart = false,
+  micTestActive = false,
+  onToggleMicTest,
+  reducedMotion = false,
 }: {
   segmentInfo: { index: number; total: number; title: string } | null;
   timedMode: boolean;
@@ -106,12 +111,24 @@ export function InterviewRoom({
   onToggleRealtimeMute?: () => void;
   onInterruptRealtime?: () => void;
   onSendScratchpadToRealtime?: () => void;
+  persona?: InterviewerPersona;
+  activity?: InterviewerActivityState;
+  visualMode?: InterviewerVisualMode;
+  onToggleVisualMode?: () => void;
+  viseme?: SpeechViseme;
+  speechLevel?: number;
+  candidateLevel?: number;
+  hideCaptions?: boolean;
+  onToggleHideCaptions?: () => void;
+  preStart?: boolean;
+  micTestActive?: boolean;
+  onToggleMicTest?: () => void;
+  reducedMotion?: boolean;
 }) {
   const id = useId();
   const [tab, setTab] = useState<"transcript" | "scratchpad">("transcript");
   const [scratchpadMode, setScratchpadMode] = useState<ScratchpadMode>("notes");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     if (!timedMode) {
@@ -131,16 +148,6 @@ export function InterviewRoom({
 
     return () => clearInterval(timer);
   }, [timedMode, startedAt]);
-
-  useEffect(() => {
-    const video = videoRef.current;
-
-    if (!video) {
-      return;
-    }
-
-    video.srcObject = cameraStream;
-  }, [cameraStream]);
 
   const minutes = String(Math.floor(elapsedSeconds / 60)).padStart(2, "0");
   const seconds = String(elapsedSeconds % 60).padStart(2, "0");
@@ -192,47 +199,6 @@ export function InterviewRoom({
                   : "Suara langsung"}
             </Button>
           ) : null}
-
-          {voiceAvailable && !realtimeLive ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-pressed={readAloud}
-              onClick={onToggleReadAloud}
-            >
-              {readAloud ? <VolumeX /> : <Volume2 />}
-              {readAloud ? "Matikan suara interviewer" : "Bacakan pertanyaan"}
-            </Button>
-          ) : null}
-
-          {!realtimeLive ? (
-            <Button
-              type="button"
-              variant={handsFree ? "secondary" : "ghost"}
-              size="sm"
-              aria-pressed={handsFree}
-              onClick={onToggleHandsFree}
-            >
-              {handsFree ? "Hands-free aktif" : "Mode hands-free"}
-            </Button>
-          ) : null}
-
-          <Button
-            type="button"
-            variant={cameraActive ? "secondary" : "ghost"}
-            size="sm"
-            disabled={cameraStarting}
-            aria-pressed={cameraActive}
-            onClick={onToggleCamera}
-          >
-            {cameraActive ? <CameraOff /> : <Camera />}
-            {cameraStarting
-              ? "Membuka…"
-              : cameraActive
-                ? "Matikan kamera"
-                : "Kamera"}
-          </Button>
         </div>
       </div>
 
@@ -263,124 +229,43 @@ export function InterviewRoom({
 
       <div className="grid items-start gap-4 lg:grid-cols-[1.15fr_1fr]">
         <div className="flex min-w-0 flex-col gap-4">
-          <div className="relative overflow-hidden rounded-lg border bg-card p-5">
-            <MegaMendung className="pointer-events-none absolute -top-8 -right-10 w-44 text-foreground/[0.06]" />
-            <div className="relative flex items-start justify-between gap-4">
-              <div className="flex min-w-0 flex-1 flex-col gap-2">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span
-                    className={cn(
-                      "inline-block size-2 rounded-full",
-                      isStreaming ||
-                        isInterviewerSpeaking ||
-                        realtimeAiSpeaking ||
-                        realtimeUserSpeaking
-                        ? "animate-pulse bg-primary"
-                        : "bg-muted-foreground/40",
-                    )}
-                    aria-hidden
-                  />
-                  <span>
-                    {realtimeLive && realtimeProvider
-                      ? `${REALTIME_PROVIDER_LABELS[realtimeProvider]} · ${
-                          realtimeStatus === "connecting"
-                            ? "Menghubungkan…"
-                            : realtimeAiSpeaking
-                              ? "Interviewer berbicara…"
-                              : realtimeMuted
-                                ? "Mikrofon dibisukan"
-                                : realtimeUserSpeaking
-                                  ? "Mendengarkan jawabanmu…"
-                                  : "Mendengarkan"
-                        }`
-                      : isStreaming
-                        ? "Interviewer sedang berbicara…"
-                        : isInterviewerSpeaking
-                          ? "Membacakan pertanyaan…"
-                          : "Interviewer"}
-                  </span>
-                </div>
-                <p className="text-sm leading-relaxed text-pretty">
-                  {interviewerQuestion ??
-                    "Tekan Mulai interview saat kamu sudah siap. Ambil napas sebentar."}
-                </p>
-                {realtimeLive && realtimeCandidateCaption.trim() ? (
-                  <p className="rounded-md bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground">
-                    Kamu: {realtimeCandidateCaption}
-                  </p>
-                ) : null}
-              </div>
-
-              {cameraActive ? (
-                <div className="flex shrink-0 flex-col items-end gap-1">
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    muted
-                    playsInline
-                    aria-label="Pratinjau kamera lokal"
-                    className="h-24 w-32 -scale-x-100 rounded-md border bg-muted object-cover"
-                  />
-                  <span className="max-w-32 text-right text-[11px] leading-tight text-muted-foreground">
-                    Hanya tampil di layarmu
-                  </span>
-                </div>
-              ) : null}
-            </div>
-
-            {listening || (realtimeStatus === "connected" && !realtimeMuted) ? (
-              <div
-                aria-hidden
-                className="mt-3 flex h-3 items-end gap-1 border-t pt-2"
-              >
-                {[0.3, 0.55, 0.85, 1, 0.75, 0.45, 0.25].map((weight, idx) => (
-                  <span
-                    key={idx}
-                    className="w-1 rounded-full bg-primary transition-all duration-75"
-                    style={{
-                      height: `${Math.max(20, Math.round(audioLevel * weight * 100))}%`,
-                    }}
-                  />
-                ))}
-              </div>
-            ) : null}
-
-            {realtimeStatus === "connected" &&
-            onToggleRealtimeMute &&
-            onInterruptRealtime &&
-            onStopRealtime ? (
-              <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
-                <Button
-                  type="button"
-                  variant={realtimeMuted ? "secondary" : "outline"}
-                  size="sm"
-                  aria-pressed={realtimeMuted}
-                  onClick={onToggleRealtimeMute}
-                >
-                  {realtimeMuted ? <MicOff /> : <Mic />}
-                  {realtimeMuted ? "Nyalakan mikrofon" : "Bisukan"}
-                </Button>
-                {realtimeAiSpeaking ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={onInterruptRealtime}
-                  >
-                    Potong / Giliran saya
-                  </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={onStopRealtime}
-                >
-                  Beralih ke mode giliran
-                </Button>
-              </div>
-            ) : null}
-          </div>
+          <InterviewerStage
+            persona={persona}
+            activity={activity}
+            visualMode={visualMode}
+            onToggleVisualMode={onToggleVisualMode}
+            viseme={viseme}
+            speechLevel={speechLevel}
+            candidateLevel={candidateLevel}
+            reducedMotion={reducedMotion}
+            interviewerQuestion={interviewerQuestion}
+            isStreaming={isStreaming}
+            isInterviewerSpeaking={isInterviewerSpeaking}
+            voiceAvailable={voiceAvailable}
+            readAloud={readAloud}
+            onToggleReadAloud={onToggleReadAloud}
+            handsFree={handsFree}
+            onToggleHandsFree={onToggleHandsFree}
+            hideCaptions={hideCaptions}
+            onToggleHideCaptions={onToggleHideCaptions}
+            cameraActive={cameraActive}
+            cameraStarting={cameraStarting}
+            cameraStream={cameraStream}
+            onToggleCamera={onToggleCamera}
+            listening={listening}
+            preStart={preStart}
+            micTestActive={micTestActive}
+            onToggleMicTest={onToggleMicTest}
+            realtimeProvider={realtimeProvider}
+            realtimeStatus={realtimeStatus}
+            realtimeMuted={realtimeMuted}
+            realtimeAiSpeaking={realtimeAiSpeaking}
+            realtimeUserSpeaking={realtimeUserSpeaking}
+            realtimeCandidateCaption={realtimeCandidateCaption}
+            onStopRealtime={onStopRealtime}
+            onToggleRealtimeMute={onToggleRealtimeMute}
+            onInterruptRealtime={onInterruptRealtime}
+          />
 
           {answerPanel}
         </div>
