@@ -14,6 +14,10 @@ describe("avatar engine", () => {
       const persona = pickInterviewerPersona(interviewType);
       expect(persona.name.length).toBeGreaterThan(0);
       expect(persona.initials).toHaveLength(2);
+      expect(persona.portraitSrc).toMatch(
+        /^\/images\/interviewers\/[a-z]+\.jpg$/,
+      );
+      expect(persona.portraitAlt.length).toBeGreaterThan(0);
     }
 
     expect(pickInterviewerPersona("hr_screening").id).toBe("rani");
