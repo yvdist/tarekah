@@ -94,3 +94,6 @@ export function describeSpokenDuration(seconds: number): string {
 export const VOICE_NOTICE_KEY = "tarekah:voice-notice";
 export const RECORDING_NOTICE_KEY = "tarekah:recording-notice";
 export const INTERVIEWER_VOICE_KEY = "tarekah:interviewer-voice";
+export const INTERVIEWER_ORB_MODE_KEY = "tarekah:interviewer-orb-mode";
+export const INTERVIEWER_HIDE_CAPTIONS_KEY =
+  "tarekah:interviewer-hide-captions";
