@@ -6,6 +6,9 @@ import {
   Clock,
   Code2,
   MessageSquare,
+  Mic,
+  MicOff,
+  Radio,
   Sparkles,
   Volume2,
   VolumeX,
@@ -14,6 +17,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { MegaMendung } from "@/components/brand/mega-mendung";
 import { Panel } from "@/components/panel";
 import { Button } from "@/components/ui/button";
+import {
+  REALTIME_PROVIDER_LABELS,
+  type RealtimeProvider,
+} from "@/features/ai/realtime";
+import type { RealtimeConnectionStatus } from "@/hooks/use-realtime-interviewer";
 import { cn } from "@/lib/utils";
 import { SCRATCHPAD_MAX_LENGTH } from "../schemas";
 
@@ -50,6 +58,18 @@ export function InterviewRoom({
   scratchpad,
   onScratchpadChange,
   scratchpadDisabled,
+  realtimeProvider = null,
+  realtimeStatus = "idle",
+  realtimeError = null,
+  realtimeMuted = false,
+  realtimeAiSpeaking = false,
+  realtimeUserSpeaking = false,
+  realtimeCandidateCaption = "",
+  onStartRealtime,
+  onStopRealtime,
+  onToggleRealtimeMute,
+  onInterruptRealtime,
+  onSendScratchpadToRealtime,
 }: {
   segmentInfo: { index: number; total: number; title: string } | null;
   timedMode: boolean;
@@ -74,6 +94,18 @@ export function InterviewRoom({
   scratchpad: string;
   onScratchpadChange: (value: string) => void;
   scratchpadDisabled: boolean;
+  realtimeProvider?: RealtimeProvider | null;
+  realtimeStatus?: RealtimeConnectionStatus;
+  realtimeError?: string | null;
+  realtimeMuted?: boolean;
+  realtimeAiSpeaking?: boolean;
+  realtimeUserSpeaking?: boolean;
+  realtimeCandidateCaption?: string;
+  onStartRealtime?: () => void;
+  onStopRealtime?: () => void;
+  onToggleRealtimeMute?: () => void;
+  onInterruptRealtime?: () => void;
+  onSendScratchpadToRealtime?: () => void;
 }) {
   const id = useId();
   const [tab, setTab] = useState<"transcript" | "scratchpad">("transcript");
@@ -112,6 +144,8 @@ export function InterviewRoom({
 
   const minutes = String(Math.floor(elapsedSeconds / 60)).padStart(2, "0");
   const seconds = String(elapsedSeconds % 60).padStart(2, "0");
+  const realtimeLive =
+    realtimeStatus === "connected" || realtimeStatus === "connecting";
 
   return (
     <div className="flex flex-col gap-4">
@@ -141,7 +175,25 @@ export function InterviewRoom({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {voiceAvailable ? (
+          {realtimeProvider && onStartRealtime && onStopRealtime ? (
+            <Button
+              type="button"
+              variant={realtimeLive ? "secondary" : "outline"}
+              size="sm"
+              disabled={realtimeStatus === "connecting"}
+              aria-pressed={realtimeLive}
+              onClick={realtimeLive ? onStopRealtime : onStartRealtime}
+            >
+              <Radio className="size-3.5" aria-hidden />
+              {realtimeStatus === "connecting"
+                ? "Menghubungkan…"
+                : realtimeLive
+                  ? "Keluar suara langsung"
+                  : "Suara langsung"}
+            </Button>
+          ) : null}
+
+          {voiceAvailable && !realtimeLive ? (
             <Button
               type="button"
               variant="ghost"
@@ -154,15 +206,17 @@ export function InterviewRoom({
             </Button>
           ) : null}
 
-          <Button
-            type="button"
-            variant={handsFree ? "secondary" : "ghost"}
-            size="sm"
-            aria-pressed={handsFree}
-            onClick={onToggleHandsFree}
-          >
-            {handsFree ? "Hands-free aktif" : "Mode hands-free"}
-          </Button>
+          {!realtimeLive ? (
+            <Button
+              type="button"
+              variant={handsFree ? "secondary" : "ghost"}
+              size="sm"
+              aria-pressed={handsFree}
+              onClick={onToggleHandsFree}
+            >
+              {handsFree ? "Hands-free aktif" : "Mode hands-free"}
+            </Button>
+          ) : null}
 
           <Button
             type="button"
@@ -188,6 +242,25 @@ export function InterviewRoom({
         </p>
       ) : null}
 
+      {realtimeError ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-4 py-2.5 text-xs text-muted-foreground"
+        >
+          <span>{realtimeError}</span>
+          {onStartRealtime ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onStartRealtime}
+            >
+              Coba sambungkan lagi
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="grid items-start gap-4 lg:grid-cols-[1.15fr_1fr]">
         <div className="flex min-w-0 flex-col gap-4">
           <div className="relative overflow-hidden rounded-lg border bg-card p-5">
@@ -198,24 +271,44 @@ export function InterviewRoom({
                   <span
                     className={cn(
                       "inline-block size-2 rounded-full",
-                      isStreaming || isInterviewerSpeaking
+                      isStreaming ||
+                        isInterviewerSpeaking ||
+                        realtimeAiSpeaking ||
+                        realtimeUserSpeaking
                         ? "animate-pulse bg-primary"
                         : "bg-muted-foreground/40",
                     )}
                     aria-hidden
                   />
                   <span>
-                    {isStreaming
-                      ? "Interviewer sedang berbicara…"
-                      : isInterviewerSpeaking
-                        ? "Membacakan pertanyaan…"
-                        : "Interviewer"}
+                    {realtimeLive && realtimeProvider
+                      ? `${REALTIME_PROVIDER_LABELS[realtimeProvider]} · ${
+                          realtimeStatus === "connecting"
+                            ? "Menghubungkan…"
+                            : realtimeAiSpeaking
+                              ? "Interviewer berbicara…"
+                              : realtimeMuted
+                                ? "Mikrofon dibisukan"
+                                : realtimeUserSpeaking
+                                  ? "Mendengarkan jawabanmu…"
+                                  : "Mendengarkan"
+                        }`
+                      : isStreaming
+                        ? "Interviewer sedang berbicara…"
+                        : isInterviewerSpeaking
+                          ? "Membacakan pertanyaan…"
+                          : "Interviewer"}
                   </span>
                 </div>
                 <p className="text-sm leading-relaxed text-pretty">
                   {interviewerQuestion ??
                     "Tekan Mulai interview saat kamu sudah siap. Ambil napas sebentar."}
                 </p>
+                {realtimeLive && realtimeCandidateCaption.trim() ? (
+                  <p className="rounded-md bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground">
+                    Kamu: {realtimeCandidateCaption}
+                  </p>
+                ) : null}
               </div>
 
               {cameraActive ? (
@@ -235,7 +328,7 @@ export function InterviewRoom({
               ) : null}
             </div>
 
-            {listening ? (
+            {listening || (realtimeStatus === "connected" && !realtimeMuted) ? (
               <div
                 aria-hidden
                 className="mt-3 flex h-3 items-end gap-1 border-t pt-2"
@@ -249,6 +342,42 @@ export function InterviewRoom({
                     }}
                   />
                 ))}
+              </div>
+            ) : null}
+
+            {realtimeStatus === "connected" &&
+            onToggleRealtimeMute &&
+            onInterruptRealtime &&
+            onStopRealtime ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+                <Button
+                  type="button"
+                  variant={realtimeMuted ? "secondary" : "outline"}
+                  size="sm"
+                  aria-pressed={realtimeMuted}
+                  onClick={onToggleRealtimeMute}
+                >
+                  {realtimeMuted ? <MicOff /> : <Mic />}
+                  {realtimeMuted ? "Nyalakan mikrofon" : "Bisukan"}
+                </Button>
+                {realtimeAiSpeaking ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onInterruptRealtime}
+                  >
+                    Potong / Giliran saya
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={onStopRealtime}
+                >
+                  Beralih ke mode giliran
+                </Button>
               </div>
             ) : null}
           </div>
@@ -363,14 +492,29 @@ export function InterviewRoom({
                   }
                   className="min-h-64 w-full resize-y rounded-md border bg-background px-3 py-2 font-mono text-xs leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
-                <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
                   <span>
-                    Ikut terbaca interviewer saat kamu mengirim jawaban
-                    berikutnya.
+                    {realtimeStatus === "connected"
+                      ? "Kirim catatan/kode langsung ke interviewer suara."
+                      : "Ikut terbaca interviewer saat kamu mengirim jawaban berikutnya."}
                   </span>
-                  <span className="shrink-0 font-figure">
-                    {scratchpad.length}/{SCRATCHPAD_MAX_LENGTH}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {realtimeStatus === "connected" &&
+                    onSendScratchpadToRealtime ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={!scratchpad.trim()}
+                        onClick={onSendScratchpadToRealtime}
+                      >
+                        Kirim ke interviewer
+                      </Button>
+                    ) : null}
+                    <span className="shrink-0 font-figure">
+                      {scratchpad.length}/{SCRATCHPAD_MAX_LENGTH}
+                    </span>
+                  </div>
                 </div>
               </div>
             </Panel>
