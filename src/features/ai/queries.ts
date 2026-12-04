@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { parseEncryptionSecret } from "./crypto";
 import { findAiSummary } from "./data";
+import { pickRealtimeProvider } from "./realtime";
 import { pickSpeechProvider } from "./speech";
 import { pickTranscriptionProvider } from "./transcription";
 
@@ -35,6 +36,12 @@ export async function getAiStatus() {
       : null,
     speechProvider: serverReady
       ? pickSpeechProvider(
+          activeProvider,
+          credentials.map((credential) => credential.provider),
+        )
+      : null,
+    realtimeProvider: serverReady
+      ? pickRealtimeProvider(
           activeProvider,
           credentials.map((credential) => credential.provider),
         )
