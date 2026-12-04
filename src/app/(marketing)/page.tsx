@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { AccentE, Logo, Wordmark } from "@/components/brand/logo";
 import { MegaMendung } from "@/components/brand/mega-mendung";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -278,12 +279,17 @@ export default function LandingPage() {
               .
             </p>
           </div>
-          <a
-            href={REPO_URL}
-            className={cn(FOOTER_LINK, "text-xs text-muted-foreground")}
-          >
-            Kode di GitHub
-          </a>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
+            <Link href="/privacy" className={FOOTER_LINK}>
+              Kebijakan privasi
+            </Link>
+            <Link href="/terms" className={FOOTER_LINK}>
+              Ketentuan layanan
+            </Link>
+            <a href={REPO_URL} className={FOOTER_LINK}>
+              Kode di GitHub
+            </a>
+          </div>
         </div>
       </footer>
     </>
