@@ -18,6 +18,7 @@ const TAG_NAMES = [
   "application",
   "company_notes",
   "job_description",
+  "job_posting",
   "resume",
   "target_role",
   "focus_topics",
