@@ -12,10 +12,12 @@ import type {
 import { findActiveProvider } from "@/features/ai/data";
 import { AI_ERROR_MESSAGES, reportAiError } from "@/features/ai/errors";
 import {
+  createRealtimeSessionToken,
   getModelForUser,
   getSpeechModelForUser,
   getTranscriptionModelForUser,
 } from "@/features/ai/model";
+import type { RealtimeSessionBootstrap } from "@/features/ai/realtime";
 import { SPEECH_VOICES } from "@/features/ai/speech";
 import { storyIdSchema } from "@/features/stories/schemas";
 import { type ActionResult, invalidResult } from "@/lib/action-result";
@@ -39,6 +41,8 @@ import {
   saveSessionSummary,
   saveTurnFeedback,
   type SummaryView,
+  syncRealtimeTurns,
+  type SyncedTurn,
 } from "./data";
 import { generateDrillFeedback } from "./feedback";
 import {
@@ -49,6 +53,7 @@ import {
   streamInterviewerTurn,
 } from "./interviewer";
 import { DRILL_FEEDBACK_PROMPT_VERSION } from "./prompts/drill-feedback";
+import { buildRealtimeInterviewerInstructions } from "./prompts/realtime-interviewer";
 import { SIMULATION_SUMMARY_PROMPT_VERSION } from "./prompts/simulation-summary";
 import {
   drillAnswerSchema,
@@ -56,17 +61,20 @@ import {
   sessionIdSchema,
   simulationSettingsSchema,
   simulationTurnSchema,
+  storedBlueprintSchema,
   type StoredFeedback,
   storedFeedbackSchema,
   type StoredSummary,
   storedSummarySchema,
   summaryIndexesSchema,
   summaryIndexSchema,
+  syncRealtimeTurnsSchema,
 } from "./schemas";
 import {
   countAnswers,
   DURATION_TURNS,
   INTERVIEW_TYPE_CATEGORIES,
+  isStale,
 } from "./simulation";
 import { generateSimulationSummary } from "./summary";
 import { importStarterPack, starterPackIdSchema } from "./starter-packs";
@@ -792,4 +800,132 @@ export async function importStarterPackAction(
   updateTag(`questions:${user.id}`);
 
   return { ok: true, data: outcome };
+}
+
+export type StartRealtimeOutcome =
+  | { status: "ready"; bootstrap: RealtimeSessionBootstrap }
+  | { status: "not_configured" };
+
+// Mints a short-lived ephemeral token for live voice-to-voice simulation so
+// the user's decrypted API key never leaves the server.
+export async function startRealtimeVoiceAction(
+  sessionId: unknown,
+): Promise<ActionResult<StartRealtimeOutcome>> {
+  const user = await requireUser();
+  const parsed = sessionIdSchema.safeParse(sessionId);
+
+  if (!parsed.success) {
+    return { ok: false, message: SESSION_NOT_FOUND_MESSAGE };
+  }
+
+  const now = Date.now();
+  let session = await findSimulation(db, user.id, parsed.data);
+
+  if (!session) {
+    return { ok: false, message: SESSION_NOT_FOUND_MESSAGE };
+  }
+
+  if (
+    session.status !== "in_progress" ||
+    isStale(session.lastActivityAt, now)
+  ) {
+    return { ok: false, message: SESSION_CLOSED_MESSAGE };
+  }
+
+  if (session.turns.length === 0 && session.blueprint === null) {
+    const resolved = await getModelForUser(db, user.id).catch(() => null);
+    if (resolved) {
+      await ensureSessionBlueprint(db, user.id, session.id, resolved, now);
+      session = (await findSimulation(db, user.id, parsed.data)) ?? session;
+    }
+  }
+
+  const parsedBlueprint = storedBlueprintSchema.safeParse(session.blueprint);
+  const [application, doc] = await Promise.all([
+    session.applicationId
+      ? findApplicationContext(db, user.id, session.applicationId, now)
+      : null,
+    session.documentId
+      ? findDocumentContent(db, user.id, session.documentId)
+      : null,
+  ]);
+
+  const { instructions, openingContext } = buildRealtimeInterviewerInstructions(
+    {
+      interviewType: session.interviewType,
+      level: session.level,
+      tone: session.tone,
+      language: session.language,
+      maxTurns: session.maxTurns,
+      application,
+      resume: doc?.content ?? null,
+      targetRole: session.targetRole,
+      focusTopics: session.focusTopics,
+      blueprint: parsedBlueprint.success ? parsedBlueprint.data.result : null,
+      turns: session.turns,
+    },
+  );
+
+  try {
+    const minted = await createRealtimeSessionToken(db, user.id, {
+      instructions,
+      language: session.language,
+    });
+
+    if (!minted) {
+      return { ok: true, data: { status: "not_configured" } };
+    }
+
+    return {
+      ok: true,
+      data: {
+        status: "ready",
+        bootstrap: {
+          ...minted,
+          instructions,
+          openingContext,
+        },
+      },
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message: reportAiError(error, { where: "realtime_token" }).message,
+    };
+  }
+}
+
+export async function syncRealtimeTurnsAction(
+  input: unknown,
+): Promise<ActionResult<{ inserted: SyncedTurn[]; totalTurns: number }>> {
+  const user = await requireUser();
+  const parsed = syncRealtimeTurnsSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return invalidResult(parsed.error);
+  }
+
+  const outcome = await syncRealtimeTurns(
+    db,
+    user.id,
+    parsed.data.sessionId,
+    parsed.data,
+    Date.now(),
+  );
+
+  switch (outcome.status) {
+    case "not_found":
+      return { ok: false, message: SESSION_NOT_FOUND_MESSAGE };
+    case "closed":
+      return { ok: false, message: SESSION_CLOSED_MESSAGE };
+    case "saved":
+      if (outcome.inserted.length > 0) {
+        updateTag(`practice:${user.id}`);
+      }
+
+      return {
+        ok: true,
+        data: { inserted: outcome.inserted, totalTurns: outcome.totalTurns },
+      };
+  }
 }
